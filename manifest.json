@@ -1,0 +1,32 @@
+{
+  "manifest_version": 3,
+  "name": "In-Handler",
+  "short_name": "In-Handler",
+  "version": "0.1.22",
+  "description": "Links to a browser tab and works it: run, teach, pause, resume, stop. Registers with the relay server and waits for a channel before working.",
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "action": {
+    "default_title": "In-Handler",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "side_panel": {
+    "default_path": "sidepanel.html"
+  },
+  "options_page": "options.html",
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "permissions": ["storage", "tabs", "scripting", "alarms", "sidePanel", "debugger"],
+  "host_permissions": ["<all_urls>"]
+}

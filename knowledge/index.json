@@ -1,0 +1,17 @@
+{
+  "about": "What the extension knows about the pages it works on. Taught in teach mode; read by tasks through ctx.knowledge.",
+  "entries": [
+    {
+      "id": "linkedin-profile",
+      "file": "linkedin-profile.json",
+      "matches": "^https://www\\.linkedin\\.com/in/[^/]+/?",
+      "summary": "LinkedIn profile page: frame, sticky bar, sections in order, More menu, connect dialogs, right column, pitfalls."
+    },
+    {
+      "id": "linkedin-messaging",
+      "file": "linkedin-messaging.json",
+      "matches": "^https://www\\.linkedin\\.com/",
+      "summary": "LinkedIn messaging on any page: how a new message shows up, the conversation list, who wrote last."
+    }
+  ]
+}

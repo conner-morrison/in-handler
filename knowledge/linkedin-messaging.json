@@ -1,0 +1,58 @@
+{
+  "id": "linkedin-messaging",
+  "title": "LinkedIn messaging: how a new message shows up",
+  "version": 1,
+  "learned": {
+    "date": "2026-12-02",
+    "how": "Screenshot in teach mode, at the moment a new message arrived. No message content or names are kept here.",
+    "viewport": "1214x713"
+  },
+  "appliesTo": "Every LinkedIn page: the top bar and the Messaging panel are part of the frame.",
+
+  "newMessageSignals": [
+    {
+      "id": "topbar-badge",
+      "where": "Top bar, the Messaging icon (speech bubble, 4th item)",
+      "looksLike": "Red round badge with a white number at the icon's top right: the number of unread conversations.",
+      "normally": "No badge."
+    },
+    {
+      "id": "panel-header-blue",
+      "where": "Messaging panel header (right edge, under the top bar)",
+      "looksLike": "The header bar turns FILLED BLUE with white text and icons, and a red round badge with the unread count appears right after the word 'Messaging'.",
+      "normally": "White header with dark text, no badge.",
+      "note": "The quickest single sign that something unread is waiting."
+    },
+    {
+      "id": "unread-row",
+      "where": "Messaging panel, conversation list (Focused tab)",
+      "looksLike": "The conversation moves to the TOP of the list. Its name, preview and time are BOLD, and a small BLUE round badge with the unread count sits at the right, under the time.",
+      "normally": "Read conversations are in normal weight with no blue badge.",
+      "time": "Today's messages show a clock time ('3:40 PM'); older ones a date ('Dec 1')."
+    },
+    {
+      "id": "chat-tab",
+      "where": "Bottom of the window, left of the Messaging panel",
+      "looksLike": "A dark blue bar (about 215 px wide) with the sender's small round photo, their name in white bold, and a white ✕ at the right: a minimised conversation window that popped up.",
+      "does": "Clicking the bar opens the conversation; ✕ closes the tab (the message stays unread in the list)."
+    }
+  ],
+
+  "conversationList": {
+    "row": "Round photo at the left; name (bold if unread) and time at the right on the first line; a one- or two-line preview under it.",
+    "whoWroteLast": {
+      "You: …": "The preview starts with 'You:': the signed-in user sent the last message (nothing to answer).",
+      "<Name>: …": "The preview starts with the other person's first name and a colon, or has no prefix: they wrote last."
+    },
+    "tabs": "'Focused' (green underline when selected) and 'Other'. New messages from people LinkedIn ranks lower can land in Other.",
+    "searchBox": "'Search messages' with a filter icon at its right."
+  },
+
+  "panel": {
+    "position": "Right edge, from under the top bar to the bottom of the window, about 290 px wide.",
+    "header": "User's own photo, 'Messaging', then '…' (options), a compose icon (square with pencil) and a chevron to collapse it.",
+    "collapsed": "Only the header bar shows at the bottom right; the blue header and red badge still show when something is unread."
+  },
+
+  "privacy": "Everything in the Messaging panel and chat tabs is the signed-in user's private conversations. Read it only when a procedure is about replying to messages; never send it anywhere or store it in knowledge."
+}

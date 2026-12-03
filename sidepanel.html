@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>In-Handler</title>
+  <link rel="stylesheet" href="ui.css">
+  <script type="module" src="sidepanel.js"></script>
+</head>
+<body>
+  <header class="top">
+    <img src="icons/icon48.png" alt="">
+    <div class="grow">
+      <h1>In-Handler</h1>
+      <div class="muted small truncate" id="who"></div>
+    </div>
+    <span id="status"></span>
+    <button class="small" id="btn-settings-top" title="Open settings (registration, monitor, server)">⚙ Settings</button>
+  </header>
+
+  <main>
+    <section class="card approval hidden" id="approval-card">
+      <div class="row"><h2 class="grow">Approve this action?</h2><span class="muted small" id="approval-lead"></span></div>
+      <div class="approval-action" id="approval-action"></div>
+      <p class="muted small" id="approval-reason" style="margin:6px 0 0"></p>
+      <p class="muted small" style="margin:6px 0 0">The pointer on the page shows where it would click.</p>
+      <div class="row" style="margin-top:10px">
+        <button class="primary" id="btn-approve">Approve</button>
+        <button id="btn-approve-all" title="Approve every action for this lead">Approve all for this lead</button>
+      </div>
+      <div class="row" style="margin-top:6px">
+        <input type="text" id="reject-note" class="grow" placeholder="Optional: why / what to do instead">
+        <button class="danger" id="btn-reject">Reject</button>
+      </div>
+    </section>
+
+    <section class="card" id="gate"></section>
+
+    <section class="card hidden" id="today-card">
+      <div class="row"><h2 class="grow">Today <span class="muted" id="today-date"></span></h2><span id="today-sent" class="muted small"></span></div>
+      <div id="today-windows" class="list" style="max-height:none"></div>
+      <dl class="kv small" style="margin-top:8px" id="today-kv"></dl>
+    </section>
+
+    <section class="card">
+      <h2>Linked tab</h2>
+      <div class="row">
+        <div class="grow">
+          <div class="truncate" id="tab-title"></div>
+          <div class="muted small truncate" id="tab-url"></div>
+        </div>
+        <button class="small hidden" id="btn-focus" title="Show the linked tab">Show</button>
+        <button class="small danger hidden" id="btn-unlink">Unlink</button>
+      </div>
+      <button class="primary" id="btn-link" style="margin-top:10px;width:100%">Link this tab</button>
+    </section>
+
+    <section class="card">
+      <h2>Controls</h2>
+      <div class="controls">
+        <button id="btn-run"><span class="ic">▶</span>Run</button>
+        <button id="btn-teach"><span class="ic">✎</span>Teach</button>
+        <button id="btn-pause"><span class="ic">❚❚</span>Pause</button>
+        <button id="btn-resume"><span class="ic">⏵</span>Resume</button>
+        <button id="btn-stop"><span class="ic">■</span>Stop</button>
+      </div>
+      <p class="muted small" id="why" style="margin:8px 0 0"></p>
+    </section>
+
+    <section class="card hidden" id="teach-card">
+      <div class="row"><h2 class="grow">Teach mode <span class="muted" id="teach-count"></span></h2><span id="bridge-status"></span></div>
+      <p class="muted small">Do the task in the linked tab. Every click, entry and page change is recorded. Add notes to explain what you are doing and why.</p>
+      <div class="row" style="margin-bottom:8px">
+        <input type="text" id="note" placeholder="Note, e.g. &quot;only jobs over $500&quot;" class="grow">
+        <button class="small" id="btn-note">Add</button>
+      </div>
+      <div class="list" id="teach-steps"></div>
+    </section>
+
+    <section class="card">
+      <div class="row"><h2 class="grow">Tasks</h2><span class="muted small" id="queue-count"></span><button class="small danger hidden" id="btn-clear-queue" title="Remove all leads from this browser's queue">Clear</button></div>
+      <div class="list" id="queue"></div>
+    </section>
+
+    <section class="card">
+      <div class="row"><h2 class="grow">Lessons</h2></div>
+      <div class="list" id="lessons"></div>
+    </section>
+
+    <section class="card">
+      <div class="row"><h2 class="grow">Activity</h2><button class="small" id="btn-clear-log">Clear</button></div>
+      <div id="log"></div>
+    </section>
+
+  </main>
+</body>
+</html>

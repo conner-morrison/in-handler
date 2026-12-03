@@ -1,0 +1,339 @@
+{
+  "id": "linkedin-profile",
+  "title": "LinkedIn profile page: what it looks like",
+  "version": 10,
+  "learned": {
+    "date": "2026-12-02",
+    "how": "Screen captures of a lead's profile, one screen at a time, in teach mode. No page text was scraped.",
+    "captures": 2,
+    "viewports": ["1214x713", "1600x721"],
+    "profilesSeen": 5
+  },
+
+  "page": {
+    "url": "https://www.linkedin.com/in/<profile-slug>/",
+    "urlNotes": "Lead URLs come from the relay as body.url. Some use a readable slug (/in/jane-doe-123), some an opaque id (/in/ACwAAA...). Both open the same kind of page; LinkedIn adds a trailing slash.",
+    "tabTitle": "<Full Name> | LinkedIn",
+    "scrolling": {
+      "scroller": "main#workspace",
+      "notTheWindow": true,
+      "note": "The page scrolls inside an inner container below the top bar, not the window. Scroll that container."
+    },
+    "lazyLoading": {
+      "present": true,
+      "note": "Sections below Activity load only when scrolled near. Until then they show grey placeholder bars. The page grew from about 2460 to 3280 px while scrolling. Scroll to the bottom and wait until the height stops changing before relying on what is visible.",
+      "placeholderLooksLike": "Light grey rounded bars and squares inside white cards, no text."
+    },
+    "settleAfterOpenMs": 4000
+  },
+
+  "frame": {
+    "topBar": {
+      "alwaysVisible": true,
+      "heightPx": 52,
+      "left": ["LinkedIn logo (blue square 'in')", "Search box 'I'm looking for…'"],
+      "right": ["Home", "Network", "Jobs", "Messaging", "Notifications", "Me ▾", "For Business ▾", "Sales Nav"],
+      "note": "Icons with labels under them; red number badges for unread counts. Belongs to the signed-in user, not the lead."
+    },
+    "stickyProfileBar": {
+      "appearsWhen": "After scrolling past the intro card.",
+      "position": "Directly under the top bar, full width, about 50 px tall.",
+      "left": ["Lead's small round photo", "Lead's name (bold)", "Lead's headline (small, under the name)"],
+      "right": ["More (outlined grey pill, or a round … button)", "Save in Sales Navigator (outlined blue pill)", "Message (filled blue pill with paper-plane icon)"],
+      "coversContent": "It hides the top ~50 px of the scroll area. When capturing screen by screen, overlap each step by at least 60 px or headings fall under it."
+    },
+    "messagingPanel": {
+      "opensByItself": true,
+      "position": "Right edge, from under the top bar to the bottom of the window; about 290 px wide.",
+      "looksLike": "Header 'Messaging' with the user's own photo, '…', compose and collapse icons; search box 'Search messages'; tabs 'Focused' (green underline) / 'Other'; then a list of conversations.",
+      "warning": "Shows the signed-in user's own private conversations. Never treat it as lead data. It can cover the right column (and at narrow widths part of the page). Collapse it with the chevron at its top right if it is in the way."
+    }
+  },
+
+  "layout": {
+    "columns": [
+      { "id": "main", "where": "left, about 62% of the content width", "holds": "Everything about the lead, in white rounded cards stacked top to bottom." },
+      { "id": "rightRail", "where": "right, narrower", "holds": "LinkedIn suggestions about OTHER people and pages. Nothing in it is about the lead." }
+    ],
+    "background": "Light warm grey; each section is a white card with rounded corners and a thin border."
+  },
+
+  "sections": [
+    {
+      "id": "intro",
+      "title": "(no heading) intro card",
+      "order": 1,
+      "alwaysPresent": true,
+      "looksLike": "Wide white card at the top of the main column. A cover banner image across the top; a large round profile photo overlapping the banner's bottom left; a bell icon at the right just under the banner.",
+      "contains": [
+        "Name: largest text on the page, with a shield/verified mark and the connection degree '· 1st' / '· 2nd' / '· 3rd'",
+        "Headline: one line under the name",
+        "Location in grey, then a blue 'Contact info' link",
+        "Connections count, e.g. '500+ connections'",
+        "Right half: current company and school, each a small logo + bold name; with several current companies it reads '<Company> + 1 more'"
+      ],
+      "actions": [
+        { "label": "Message", "looksLike": "Filled blue pill with a paper-plane icon, first in the row", "does": "Opens a message to the lead" },
+        { "label": "Save in Sales Navigator", "looksLike": "Outlined blue pill", "does": "Saves the lead in Sales Navigator" },
+        {
+          "label": "More",
+          "looksLike": "Third button in the row (also in the sticky bar), right after 'Save in Sales Navigator'. It comes in two forms depending on the LinkedIn layout; both open the same menu.",
+          "forms": [
+            { "id": "text", "looksLike": "Outlined grey pill with the word 'More'" },
+            { "id": "dots", "looksLike": "Small ROUND outlined button with three horizontal dots (…) and no text" }
+          ],
+          "findIt": "The button right after 'Save in Sales Navigator' in the intro card's button row, whichever form it has.",
+          "notToConfuse": "Post cards in Activity and other cards have their own … menus. Only the … in the intro card's button row is the profile's More menu.",
+          "does": "Opens a drop-down menu: a white box with a thin scrollbar, opening just above/over the button, each item an icon + label",
+          "menu": [
+            { "label": "View in Sales Navigator", "icon": "compass in a circle" },
+            { "label": "Send profile in a message", "icon": "paper plane" },
+            { "label": "Save to PDF", "icon": "download arrow" },
+            { "label": "Follow", "icon": "plus" },
+            { "label": "Connect", "icon": "person with a plus", "note": "For a 3rd-degree lead, Connect is here, not a main button." },
+            { "label": "Report <first name>", "icon": "flag", "warning": "Never click." },
+            { "label": "Block <first name>", "icon": "circle with a slash", "warning": "Never click." },
+            { "label": "About this member", "icon": "i in a square" }
+          ],
+          "close": "Click anywhere outside the menu, or press Escape."
+        },
+        { "label": "Bell", "looksLike": "Bell outline at the card's right edge, under the banner", "does": "Notifications about this profile" },
+        { "label": "Premium badge", "looksLike": "Small gold square with 'in', just left of the bell", "does": "Nothing to click: the lead has a LinkedIn Premium account" }
+      ],
+      "toLearn": "Seen: 3rd-degree leads (Message in front, Connect in More), a 2nd-degree lead (Connect in front), 1st-degree connections (no Connect). The 2nd-degree More menu is not opened yet.",
+      "connectionState": {
+        "where": "The FIRST button in the intro card's button row (where Message normally is), and the same place in the sticky bar.",
+        "states": [
+          {
+            "id": "pending",
+            "label": "Pending",
+            "looksLike": "Outlined grey pill with a clock icon and the word 'Pending', followed by 'Save in Sales Navigator' and 'More' as usual.",
+            "means": "An invitation to connect has been sent and the lead has not answered yet.",
+            "doNot": "Do not send another invitation. Do not click Pending: it is how an invitation is withdrawn."
+          },
+          {
+            "id": "connect-in-front",
+            "label": "Connect in front (seen on a 2nd-degree lead)",
+            "looksLike": "The FIRST button is a filled blue pill with a person-plus icon and the word 'Connect'. There is no Message button in front. Then 'Save in Sales Navigator' and More (here the round … form).",
+            "means": "Not connected, no invitation pending: click this Connect directly. It opens the same 'Add a note to your invitation?' dialog as Connect from More (expected; the dialog was seen from More)."
+          },
+          {
+            "id": "connect-in-more",
+            "label": "Message in front, Connect in More (seen on 3rd-degree leads)",
+            "looksLike": "Filled blue 'Message' pill first, Connect inside More.",
+            "means": "Not connected, no invitation pending: Connect is in the More menu."
+          },
+          {
+            "id": "connected",
+            "label": "Already connected (1st degree)",
+            "howToTell": "The degree after the name reads '· 1st'. This is the sure sign.",
+            "looksLike": "Same three buttons (filled blue Message, Save in Sales Navigator, More). The intro card shows more than for strangers: the lead's own website link (blue, with an external-link icon), '<N> followers · <N> connections' with the connections count as a blue link, and a line with two small overlapping photos: '<A> and <B> are mutual connections'.",
+            "moreMenu": [
+              "View in Sales Navigator", "Send profile in a message", "Save to PDF",
+              "Request a recommendation", "Recommend", "✓ Following", "Remove connection",
+              "Report <first name>", "Block <first name>"
+            ],
+            "means": "Already connected: there is NO Connect anywhere, and no invitation to send. Message the lead directly instead.",
+            "doNot": "Never click 'Remove connection' (ends the connection), 'Report' or 'Block'. 'Following' with a check mark is a toggle: clicking it unfollows."
+          }
+        ],
+        "decide": [
+          { "if": "Degree '· 1st'", "then": "connected", "do": "Skip the invitation." },
+          { "if": "First button is 'Pending' (clock icon)", "then": "pending", "do": "Skip: an invitation is already out." },
+          { "if": "First button is a filled blue 'Connect' (person-plus icon)", "then": "connect-in-front", "do": "Click it." },
+          { "if": "First button is 'Message' and the degree is 2nd or 3rd", "then": "connect-in-more", "do": "Open More (the button after Save in Sales Navigator) and click Connect there." },
+          { "if": "Anything else (e.g. Follow in front, or no Connect in More)", "then": "unknown", "do": "Stop and report: not seen yet." }
+        ],
+        "findConnect": "Whatever the degree, look for Connect in the button row first; only if it is not there, open More. Where Connect sits is decided by LinkedIn per profile, not only by the degree."
+      },
+      "moreMenuByDegree": {
+        "3rd": ["View in Sales Navigator", "Send profile in a message", "Save to PDF", "Follow", "Connect", "Report <first name>", "Block <first name>", "About this member"],
+        "1st": ["View in Sales Navigator", "Send profile in a message", "Save to PDF", "Request a recommendation", "Recommend", "✓ Following", "Remove connection", "Report <first name>", "Block <first name>"],
+        "2nd": "Not opened yet. On the 2nd-degree lead seen, Connect was in front; Message was not in front (probably inside More)."
+      },
+      "mutualConnections": "A line under the connections count with small photos: '<A> and <B> are mutual connections' (two) or '<A> is a mutual connection' (one). Seen on 1st- and 2nd-degree leads."
+    },
+    {
+      "id": "sales-insights",
+      "title": "Sales Navigator · Sales Insights",
+      "order": 1.2,
+      "alwaysPresent": false,
+      "looksLike": "Card right under the intro card: a small blue compass icon with 'Sales Navigator', a heading 'Sales Insights', a subheading 'Key signals', then lines with a small photo such as '<first name> posted in the past 30 days'.",
+      "means": "Shown because the account has Sales Navigator. Signals about the lead; not a section the lead wrote."
+    },
+    {
+      "id": "about",
+      "title": "About",
+      "order": 1.5,
+      "alwaysPresent": false,
+      "looksLike": "Card with heading 'About' directly under the intro card (above Activity): a paragraph of the lead's own text, cut after about two lines with '… more'.",
+      "contains": ["Free text written by the lead about themselves"],
+      "actions": [{ "label": "… more", "looksLike": "Grey text at the end of the cut paragraph", "does": "Shows the whole text" }]
+    },
+    {
+      "id": "activity",
+      "title": "Activity",
+      "order": 2,
+      "alwaysPresent": false,
+      "looksLike": "Card with heading 'Activity', follower count under it, and '+ Follow' (outlined pill) at the top right.",
+      "contains": [
+        "Tabs: 'Posts' (filled green pill when selected) and 'Comments' (outlined)",
+        "A horizontal row of post cards with a round '>' arrow at the right to scroll it",
+        "Each post card: author line ('<Name> reposted this' or author photo, name, time like '9mo', headline), text cut with '… more', often an image, then reaction counts (like, comment, repost, send icons)"
+      ],
+      "actions": [
+        { "label": "+ Follow", "looksLike": "Outlined pill at the card's top right" },
+        { "label": "Show all →", "looksLike": "Centered text link at the card's bottom" }
+      ]
+    },
+    {
+      "id": "experience",
+      "title": "Experience",
+      "order": 3,
+      "alwaysPresent": false,
+      "looksLike": "Card with heading 'Experience' and a list of roles separated by thin lines.",
+      "contains": [
+        "Each role: company logo at the left; role title (bold); company name; date range and length in grey, e.g. 'Sep 2024 - Present · 2 yrs 4 mos'; location in grey; a description cut with '… more'",
+        "The current role has a small green 'Present' badge at the right",
+        "Several roles at one company are grouped under one logo, joined by a thin vertical line with grey dots"
+      ]
+    },
+    {
+      "id": "education",
+      "title": "Education",
+      "order": 4,
+      "alwaysPresent": false,
+      "looksLike": "Card with heading 'Education'.",
+      "contains": ["School logo at the left; school name (bold); degree and field under it"]
+    },
+    {
+      "id": "skills",
+      "title": "Skills",
+      "order": 5,
+      "alwaysPresent": false,
+      "looksLike": "Card listing skills separated by thin lines.",
+      "contains": [
+        "Skill name (bold)",
+        "Endorsement lines with small icons: 'Endorsed by <person> who is highly skilled at this', 'Endorsed by N colleagues at <company>', 'N endorsements'"
+      ],
+      "actions": [{ "label": "Show all →", "looksLike": "Centered text link at the card's bottom" }]
+    },
+    {
+      "id": "patents",
+      "title": "Patents",
+      "order": 6,
+      "alwaysPresent": false,
+      "looksLike": "Card with heading 'Patents'.",
+      "contains": ["Patent title (bold), then number · 'Issued <date>'"]
+    },
+    {
+      "id": "interests",
+      "title": "Interests",
+      "order": 7,
+      "alwaysPresent": false,
+      "looksLike": "Card with heading 'Interests' and a row of tabs.",
+      "contains": [
+        "Tabs: 'Companies' (filled green when selected), 'Groups', 'Newsletters', 'Schools'",
+        "Two cards per row: logo, name (bold), follower count, '+ Follow' pill"
+      ],
+      "actions": [{ "label": "Show all →", "looksLike": "Centered text link at the card's bottom" }]
+    },
+    {
+      "id": "footer",
+      "title": "(no heading) LinkedIn footer",
+      "order": 8,
+      "alwaysPresent": true,
+      "looksLike": "No card: grey text links in three columns (About, Accessibility, Talent Solutions, …), help links with icons, a 'Select language' dropdown, and 'LinkedIn Corporation © <year>'.",
+      "meaning": "The end of the profile."
+    }
+  ],
+
+  "dialogs": [
+    {
+      "id": "connect-note",
+      "opensFrom": "Connect: in the intro card's button row, or Intro card → More → Connect",
+      "title": "Add a note to your invitation?",
+      "looksLike": "The whole page dims behind a grey overlay. A white box with rounded corners sits near the top centre, about 550 px wide: bold title at the top left, a ✕ close button at the top right, a thin line, the text, another thin line, then two pill buttons at the bottom right.",
+      "text": "Personalize your invitation to <lead's full name, bold> by adding a note. LinkedIn members are more likely to accept invitations that include a note.",
+      "confirmsLead": "The bold name in the text is the person the invitation goes to: check it is the lead.",
+      "actions": [
+        { "label": "Add a note", "looksLike": "Outlined blue pill, left of the two", "does": "Opens a box to write a note before sending" },
+        { "label": "Send without a note", "looksLike": "Filled blue pill, right of the two (the main choice)", "does": "Sends the connection request at once, with no note", "warning": "Sends immediately. Only when the procedure says so." },
+        { "label": "✕", "looksLike": "Plain X at the top right", "does": "Closes the dialog without sending anything" }
+      ],
+      "close": "✕ or Escape closes it; nothing is sent.",
+      "next": { "Add a note": "connect-note-write" }
+    },
+    {
+      "id": "connect-note-write",
+      "opensFrom": "connect-note → Add a note",
+      "title": "Add a note to your invitation",
+      "titleNote": "Same words as the first step but without the question mark: that is how to tell the two steps apart.",
+      "looksLike": "Same dimmed page and white box in the same place, a little taller: title + ✕ at the top, a line of text, a large empty text box, a small row under the box, a thin line, then the buttons at the bottom right.",
+      "text": "LinkedIn members are more likely to accept invitations that include a personal note.",
+      "noteBox": {
+        "looksLike": "Wide white box with a thin dark border, about 80 px tall, resizable from its bottom-right corner",
+        "placeholder": "Ex: We know each other from…",
+        "limit": 300,
+        "counter": "Under the box at the right, '0/300', counts up as you type",
+        "premiumLabel": "Under the box at the left, a small gold square and 'PREMIUM' in spaced capitals: the 300-character note comes with the account's Premium plan. Without Premium the limit and the number of notes a month are lower (not seen yet)."
+      },
+      "actions": [
+        { "label": "Cancel", "looksLike": "Plain dark text, no border, left of Send", "does": "Closes without sending" },
+        { "label": "Send", "looksLike": "Pill, right of Cancel. Grey text on light grey while the note is empty (disabled); expected to turn filled blue once there is text (not seen yet)", "does": "Sends the invitation with the note", "warning": "Sends immediately. Only when the procedure says so." },
+        { "label": "✕", "looksLike": "Plain X at the top right", "does": "Closes without sending" }
+      ],
+      "close": "Cancel, ✕ or Escape; nothing is sent.",
+      "next": { "Send": "invitation-sent" }
+    }
+  ],
+
+  "confirmations": [
+    {
+      "id": "invitation-sent",
+      "after": "An invitation is sent (Send without a note, or Send with a note).",
+      "means": "The connection request was sent successfully.",
+      "toast": {
+        "where": "Bottom left of the window, floating over the page.",
+        "looksLike": "Small white card with rounded corners and a soft shadow, about 375 px wide: a green circle with a check mark, then 'Invitation sent to <first name>.' in dark text, and a ✕ at the top right. Under it, small grey text: how long ago at the left ('4m') and a counter at the right ('1/2' when several notices are stacked).",
+        "text": "Invitation sent to <lead's first name>.",
+        "check": "The first name in the toast is the lead's.",
+        "stays": "Stays until closed with ✕ (it was still there after 4 minutes)."
+      },
+      "pageChange": "When Connect was the FRONT button, it changes to 'Pending' (outlined grey pill with a clock icon). When Connect was inside More (Message in front), the front button still reads 'Message' right after sending (only the toast confirms it), but after the page reloads the front button is 'Pending' (seen 2026-12-02 on the same lead). See sections.intro.connectionState.",
+      "howToConfirm": "Success = the 'Invitation sent to <first name>.' toast with the green check, and/or the Pending button on the lead's profile. Either one is enough; both together are certain."
+    }
+  ],
+
+  "sectionsNotSeenYet": [
+    "Featured", "Licenses & certifications", "Projects", "Volunteering",
+    "Recommendations", "Languages", "Honors & awards", "Publications", "Courses", "Organizations"
+  ],
+  "sectionNotes": "Only sections the lead has filled in are shown, always in a fixed order. Seen so far: intro, About (when filled in), Activity, Experience, Education, Skills, Patents, Interests.",
+
+  "rightRail": {
+    "blocks": [
+      "More profiles for you",
+      "Explore Premium profiles",
+      "People you may know (subtitle like 'From <lead>'s school')",
+      "You might like (subtitle 'Pages for you')"
+    ],
+    "rowLooksLike": "Small round photo or logo, name (bold) with degree, one-line headline, then an outlined 'Message', 'Connect' or '+ Follow' pill. Each block ends with 'Show all →'.",
+    "warning": "Every button here acts on someone other than the lead."
+  },
+
+  "pitfalls": [
+    "There are many 'Message' buttons. The lead's are the FILLED blue ones: in the intro card and in the sticky bar. The outlined 'Message' pills in the right column belong to other people.",
+    "The Messaging panel can open by itself and shows the user's own private chats. It is not about the lead.",
+    "Grey placeholder bars mean a section has not loaded yet. Wait or scroll near it; do not treat it as empty.",
+    "The sticky bar hides the top of the scroll area after the first screen.",
+    "Scrolling the window does nothing; scroll main#workspace.",
+    "The right column also shows 'Pending', 'Connect', 'Follow' and 'Message' pills next to OTHER people. Read the lead's connection state only from the intro card (or the sticky bar), never from the right column.",
+    "Read the degree ('· 1st', '· 2nd', '· 3rd') right after the lead's name in the intro card, not from the right column."
+  ],
+
+  "exampleOffsets": {
+    "note": "Where sections started on the one profile seen, in px from the top of the scroll area, at 1600x721. Profiles differ; use order, not these numbers.",
+    "intro": 0, "activity": 550, "experience": 1265, "education": 2060, "skills": 2140, "patents": 2590, "interests": 2740, "footer": 3030, "pageHeight": 3276
+  }
+}
