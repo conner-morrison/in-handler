@@ -1,5 +1,6 @@
 import { $, h, send, toast, watchState, pill, stepList, logView, ago } from "./lib/ui.js";
 import { REG_TEXT, CHANNEL_TEXT, MODE_TEXT } from "./lib/status.js";
+import { fmt, activeWindow, nextCheck } from "./lib/schedule.js";
 
 let filled = false;
 $("#version").textContent = `v${chrome.runtime.getManifest().version}`;
@@ -44,6 +45,31 @@ function renderAgent(s) {
   }
   const label = a.engine === "agent" ? `Agent · ${{ every: "ask every action", send: "ask before sending", never: "no approval" }[a.approval]}` : "Taught procedure";
   $("#agent-status").replaceChildren(h("span", { class: `pill tone-${a.engine === "agent" ? "teach" : "idle"}` }, label));
+}
+
+// --- Today's plan (Eastern time): work windows, sent count, message checks -----------
+function renderToday(s) {
+  const day = s.day;
+  $("#today-card").classList.toggle("hidden", !day);
+  if (!day) return;
+  const now = Date.now();
+  const act = activeWindow(day, now);
+  $("#today-date").textContent = `(${day.date}, ET)`;
+  $("#today-sent").textContent = `${day.sent || 0}/${day.limit} sent`;
+  $("#today-windows").replaceChildren(...day.windows.map((w) => {
+    const state = w === act || (act && w.start === act.start) ? "now" : w.end <= now ? "done" : "later";
+    return h("div", { class: "item row" },
+      h("span", { class: "grow" }, `${fmt(w.start)} – ${fmt(w.end)}`, h("span", { class: "muted" }, `  ${w.minutes} min`)),
+      h("span", { class: `pill tone-${state === "now" ? "run" : state === "done" ? "idle" : "wait"}` }, state === "now" ? "working" : state === "done" ? "done" : "later"));
+  }));
+  const nc = nextCheck(day);
+  const mc = s.msgCheck;
+  const kv = [
+    ["Next batch", s.nextFetchAt ? `${fmt(s.nextFetchAt)} ET` : (s.queue || []).length ? "after the queue is done" : "when a window opens"],
+    ["Next message check", nc ? `${fmt(nc)} ET` : "tomorrow"],
+    ["Last message check", mc ? `${fmt(mc.at)} ET · ${mc.newMessage ? `new from ${(mc.from || []).join(", ") || "someone"}` : mc.received ? `${mc.received} received your request` : "nothing new"}` : "—"],
+  ];
+  $("#today-kv").replaceChildren(...kv.flatMap(([k, v]) => [h("dt", {}, k), h("dd", {}, v)]));
 }
 
 // --- Telegram alerts and image analysis key --------------------------------------
@@ -174,6 +200,7 @@ watchState((s) => {
   renderTemplates(s.templates || []);
   renderSecrets(s);
   renderAgent(s);
+  renderToday(s);
   $("#status").replaceChildren(pill(s));
   $("#steps").replaceChildren(stepList(s));
   $("#reg-msg").textContent = reg.message ? `Server: ${reg.message}` : "";

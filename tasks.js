@@ -146,7 +146,7 @@ If anything unexpected appears, press Escape if a dialog is open and finish erro
       if (FORBIDDEN.test(input.target || "")) return `Refused: clicking "${input.target}" is never allowed. Choose another action.`;
       const r = await ask(`Click: ${input.target}`, said, { x: input.x, y: input.y }, !!input.sends);
       if (!r.ok) return rejected(r);
-      await ctx.input.click(input.x, input.y);
+      await ctx.input.click(input.x, input.y, input.w, input.h);
       return `Clicked ${input.target}.`;
     }
     if (name === "paste_message") {
@@ -398,14 +398,14 @@ export async function checkMessages(ctx) {
     properties: {
       linkedin: { type: "boolean", description: "The page is LinkedIn (blue 'in' logo top left)" },
       panel: { type: "string", enum: ["open", "minimized", "not-visible"] },
-      header: target("the Messaging panel's header bar (the part to click to open it)"),
+      header: target("the word \"Messaging\" in the Messaging panel's header bar (the text label only, not the photo, …, compose or chevron icons)"),
       unreadBadge: { type: "boolean", description: "A red number badge on the Messaging header or the top bar's Messaging icon" },
     },
   };
   const a = await ctx.see("messages-panel", `On LinkedIn the Messaging panel sits at the RIGHT edge. When MINIMIZED only its header bar shows at the
 bottom right: the user's small photo, the word "Messaging", "…", a compose icon and a chevron (^). When OPEN it is a tall panel
 with "Search messages", tabs "Focused" / "Other" and a list of conversations. When something is unread its header is filled
-blue with a red number badge after "Messaging". panel = open / minimized / not-visible. header = the header bar ("Messaging" text).`,
+blue with a red number badge after "Messaging". panel = open / minimized / not-visible. header = the word "Messaging" in the header bar: its size is the size of that word only.`,
   panelSchema, ["header"]);
   if (!a.linkedin) { log("warn", "Message check skipped: the linked tab is not on LinkedIn"); return null; }
 

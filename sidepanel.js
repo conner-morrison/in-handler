@@ -1,6 +1,5 @@
 import { $, h, send, toast, watchState, pill, logView, describeStep, ago } from "./lib/ui.js";
 import { controls, isReady, overall } from "./lib/status.js";
-import { fmt, activeWindow, nextCheck } from "./lib/schedule.js";
 
 const BUTTONS = ["run", "teach", "pause", "resume", "stop"];
 
@@ -66,30 +65,6 @@ watchState((s) => {
           h("strong", {}, (s.channel?.names || []).join(", "))),
         s.conn?.ok === false ? h("span", { class: "pill tone-bad" }, "Server unreachable") : h("span", { class: "pill tone-ok" }, "Connected")),
       s.conn?.ok === false ? h("p", { class: "notice bad small", style: "margin-top:8px" }, s.conn.message) : null);
-  }
-
-  // Today's plan (Eastern time)
-  const day = s.day;
-  $("#today-card").classList.toggle("hidden", !day);
-  if (day) {
-    const now = Date.now();
-    const act = activeWindow(day, now);
-    $("#today-date").textContent = `(${day.date}, ET)`;
-    $("#today-sent").textContent = `${day.sent || 0}/${day.limit} sent`;
-    $("#today-windows").replaceChildren(...day.windows.map((w) => {
-      const state = w === act || (act && w.start === act.start) ? "now" : w.end <= now ? "done" : "later";
-      return h("div", { class: "item row" },
-        h("span", { class: "grow" }, `${fmt(w.start)} – ${fmt(w.end)}`, h("span", { class: "muted" }, `  ${w.minutes} min`)),
-        h("span", { class: `pill tone-${state === "now" ? "run" : state === "done" ? "idle" : "wait"}` }, state === "now" ? "working" : state === "done" ? "done" : "later"));
-    }));
-    const nc = nextCheck(day);
-    const mc = s.msgCheck;
-    const kv = [
-      ["Next batch", s.nextFetchAt ? `${fmt(s.nextFetchAt)} ET` : (s.queue || []).length ? "after the queue is done" : "when a window opens"],
-      ["Next message check", nc ? `${fmt(nc)} ET` : "tomorrow"],
-      ["Last message check", mc ? `${fmt(mc.at)} ET · ${mc.newMessage ? `new from ${(mc.from || []).join(", ") || "someone"}` : mc.received ? `${mc.received} received your request` : "nothing new"}` : "—"],
-    ];
-    $("#today-kv").replaceChildren(...kv.flatMap(([k, v]) => [h("dt", {}, k), h("dd", {}, v)]));
   }
 
   // Linked tab
