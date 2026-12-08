@@ -2,137 +2,210 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>In-Handler settings</title>
   <link rel="stylesheet" href="ui.css">
-  <style>
-    main { max-width: 820px; margin: 0 auto; padding: 18px; grid-template-columns: minmax(0,1fr) minmax(0,1fr); align-items: start; }
-    .wide { grid-column: 1 / -1; }
-    @media (max-width: 720px) { main { grid-template-columns: minmax(0,1fr); } }
-  </style>
+  <link rel="stylesheet" href="options.css">
   <script type="module" src="options.js"></script>
 </head>
-<body>
+<body class="settings">
   <header class="top">
     <img src="icons/icon48.png" alt="">
-    <div class="grow"><h1>In-Handler settings <span class="muted small" id="version"></span></h1></div>
+    <div class="grow">
+      <h1>In-Handler <span class="sub">Settings</span></h1>
+      <div class="muted small" id="version"></div>
+    </div>
     <span id="status"></span>
   </header>
 
-  <main>
-    <section class="card" id="register">
-      <h2>Register</h2>
-      <form id="reg-form">
-        <label class="field"><span>Name of this extension</span>
-          <input type="text" id="name" maxlength="64" required placeholder="e.g. Zachary - laptop" autocomplete="off">
-        </label>
-        <label class="field"><span>Label <span class="muted">(optional)</span></span>
-          <input type="text" id="label" placeholder="a note the server admin will see" autocomplete="off">
-        </label>
-        <div class="row">
-          <button class="primary" type="submit" id="btn-register">Register</button>
-          <button type="button" id="btn-recheck">Check now</button>
-          <span class="grow"></span>
-          <button type="button" class="danger" id="btn-reset">Reset</button>
+  <div class="layout">
+    <nav class="side" aria-label="Sections">
+      <a href="#sec-account"><span class="ico">👤</span>Account</a>
+      <a href="#sec-templates"><span class="ico">✉️</span>Templates</a>
+      <a href="#sec-handling"><span class="ico">⚙️</span>Lead handling</a>
+      <a href="#sec-today"><span class="ico">🗓️</span>Today &amp; queue</a>
+      <a href="#sec-integrations"><span class="ico">🔌</span>Integrations</a>
+    </nav>
+
+    <main class="content">
+      <!-- Account -------------------------------------------------------------->
+      <section class="sec" id="sec-account">
+        <div class="sec-head">
+          <h2>Account</h2>
+          <p>Register this browser with the server, then a person approves it and a channel of leads is assigned.</p>
         </div>
-      </form>
-      <div id="fp" class="hidden" style="margin-top:12px">
-        <p class="small muted" style="margin:0">Fingerprint. The server admin should see the same code before approving:</p>
-        <div class="fingerprint mono" id="fp-code"></div>
-      </div>
-    </section>
 
-    <section class="card">
-      <h2>Status</h2>
-      <div id="steps"></div>
-      <p class="small muted" id="reg-msg" style="margin-top:6px"></p>
-    </section>
+        <div class="card" id="register">
+          <div class="card-head">
+            <div class="grow"><h3>Registration</h3><p class="desc">Who this extension is on the server.</p></div>
+            <span id="reg-status"></span>
+          </div>
 
-    <section class="card wide" id="messages">
-      <div class="row"><h2 class="grow">Messages</h2><span class="muted small" id="tpl-count"></span></div>
-      <p class="small muted">Message templates the extension can use, for example as the note on a LinkedIn invitation (up to 300 characters there).</p>
-      <div id="tpl-list" class="tpl-list"></div>
-      <div id="tpl-editor-slot"></div>
-      <button class="primary" id="btn-add-tpl" style="margin-top:10px">+ Add template</button>
-    </section>
+          <div id="reg-summary" class="tiles hidden"></div>
 
-    <section class="card wide">
-      <div class="row"><h2 class="grow">How leads are handled</h2><span id="agent-status"></span></div>
-      <form id="agent-form" class="agent-grid">
-        <fieldset>
-          <legend>Engine</legend>
-          <label class="check"><input type="radio" name="engine" value="agent"> <span><strong>Agent</strong>: Claude looks at each screenshot and decides the next action, like Claude in Chrome.</span></label>
-          <label class="check"><input type="radio" name="engine" value="scripted"> <span><strong>Taught procedure</strong>: fixed steps; Claude only reads each screenshot. Cheaper.</span></label>
-        </fieldset>
-        <fieldset>
-          <legend>Approval (agent)</legend>
-          <label class="check"><input type="radio" name="approval" value="every"> <span><strong>Ask before every action</strong> (side panel)</span></label>
-          <label class="check"><input type="radio" name="approval" value="send"> <span><strong>Ask before sending only</strong>: you approve each Send</span></label>
-          <label class="check"><input type="radio" name="approval" value="never"> <span><strong>Don't ask</strong></span></label>
-        </fieldset>
-        <div><button class="primary" type="submit">Save</button></div>
-      </form>
-    </section>
+          <div id="status-card" class="progress-box">
+            <div id="steps"></div>
+            <p class="small muted" id="reg-msg"></p>
+            <div id="fp" class="fp hidden">
+              <p class="small muted">Fingerprint. The server admin should see the same code before approving:</p>
+              <div class="fingerprint mono" id="fp-code"></div>
+            </div>
+          </div>
 
-    <section class="card wide hidden" id="today-card">
-      <div class="row"><h2 class="grow">Today <span class="muted" id="today-date"></span></h2><span id="today-sent" class="muted small"></span></div>
-      <div id="today-windows" class="list" style="max-height:none"></div>
-      <dl class="kv small" style="margin-top:8px" id="today-kv"></dl>
-    </section>
-
-    <section class="card">
-      <div class="row"><h2 class="grow">Telegram alerts</h2><span id="tg-status"></span></div>
-      <p class="small muted">Alerts go to this chat: registration and channel changes, failures, and what procedures report.</p>
-      <form id="tg-form">
-        <label class="field"><span>Chat ID</span>
-          <input type="text" id="tg-chat" placeholder="8401438560" autocomplete="off" spellcheck="false">
-        </label>
-        <label class="field"><span>Bot token <span class="muted">(from @BotFather)</span></span>
-          <div class="row"><input type="password" id="tg-token" placeholder="123456789:AA…" autocomplete="off" spellcheck="false" class="grow"><button type="button" class="small" id="tg-show">Show</button></div>
-        </label>
-        <div class="row">
-          <button class="primary" type="submit">Save</button>
-          <button type="button" id="tg-test">Send test</button>
+          <details id="reg-edit" class="reg-edit" open>
+            <summary><span class="chev">▸</span>Registration details</summary>
+            <form id="reg-form">
+              <div class="form-grid">
+                <label class="field"><span>Name of this extension</span>
+                  <input type="text" id="name" maxlength="64" required placeholder="e.g. Zachary - laptop" autocomplete="off">
+                </label>
+                <label class="field"><span>Label <em class="opt">optional</em></span>
+                  <input type="text" id="label" placeholder="A note the server admin will see" autocomplete="off">
+                </label>
+              </div>
+              <div class="actions">
+                <button class="primary" type="submit" id="btn-register">Register</button>
+                <button type="button" id="btn-recheck">Check now</button>
+                <span class="grow"></span>
+                <button type="button" class="ghost danger" id="btn-reset">Reset registration</button>
+              </div>
+            </form>
+          </details>
         </div>
-      </form>
-    </section>
+      </section>
 
-    <section class="card">
-      <div class="row"><h2 class="grow">Image analysis</h2><span id="ai-status"></span></div>
-      <p class="small muted">Anthropic API key used to analyse screenshots of the linked tab (model <code>claude-opus-5-5</code>). Stored only in this browser.</p>
-      <form id="ai-form">
-        <label class="field"><span>API key</span>
-          <div class="row"><input type="password" id="ai-key" placeholder="sk-ant-…" autocomplete="off" spellcheck="false" class="grow"><button type="button" class="small" id="ai-show">Show</button></div>
-        </label>
-        <div class="row">
-          <button class="primary" type="submit">Save</button>
-          <button type="button" id="ai-test">Test key</button>
+      <!-- Templates ------------------------------------------------------------>
+      <section class="sec" id="sec-templates">
+        <div class="sec-head">
+          <h2>Templates</h2>
+          <p>Notes sent with LinkedIn invitations. The person's first name is typed after "Hi"; the finished note must fit in 300 characters.</p>
         </div>
-      </form>
-    </section>
+        <details class="card fold" id="messages" open>
+          <summary class="card-head">
+            <span class="chev">▸</span>
+            <div class="grow"><h3>Message templates</h3></div>
+            <span class="badge" id="tpl-count"></span>
+          </summary>
+          <div id="tpl-list" class="tpl-list"></div>
+          <div id="tpl-editor-slot"></div>
+          <button class="primary" id="btn-add-tpl" style="margin-top:12px">+ Add template</button>
+        </details>
+      </section>
 
-    <section class="card wide">
-      <h2>Monitor</h2>
-      <dl class="kv" id="monitor"></dl>
-    </section>
+      <!-- Lead handling -------------------------------------------------------->
+      <section class="sec" id="sec-handling">
+        <div class="sec-head">
+          <h2>Lead handling</h2>
+          <p>How each lead is worked, and when you are asked to approve.</p>
+        </div>
+        <div class="card">
+          <div class="card-head">
+            <div class="grow"><h3>Engine &amp; approval</h3></div>
+            <span id="agent-status"></span>
+          </div>
+          <form id="agent-form">
+            <div class="opt-group">
+              <div class="opt-label">Engine</div>
+              <div class="opt-tiles">
+                <label class="tile"><input type="radio" name="engine" value="agent">
+                  <span class="tile-title">Agent</span>
+                  <span class="tile-desc">Claude looks at each screenshot and decides the next action.</span></label>
+                <label class="tile"><input type="radio" name="engine" value="scripted">
+                  <span class="tile-title">Taught procedure</span>
+                  <span class="tile-desc">Fixed steps; Claude only reads each screenshot. Cheaper.</span></label>
+              </div>
+            </div>
+            <div class="opt-group">
+              <div class="opt-label">Approval <span class="muted">(agent)</span></div>
+              <div class="opt-tiles three">
+                <label class="tile"><input type="radio" name="approval" value="every">
+                  <span class="tile-title">Every action</span>
+                  <span class="tile-desc">Approve each step in the side panel.</span></label>
+                <label class="tile"><input type="radio" name="approval" value="send">
+                  <span class="tile-title">Before sending</span>
+                  <span class="tile-desc">Approve only each Send.</span></label>
+                <label class="tile"><input type="radio" name="approval" value="never">
+                  <span class="tile-title">Don't ask</span>
+                  <span class="tile-desc">Fully automatic.</span></label>
+              </div>
+            </div>
+            <div class="actions"><button class="primary" type="submit">Save</button></div>
+          </form>
+        </div>
+      </section>
 
-    <section class="card wide">
-      <div class="row"><h2 class="grow">Activity</h2><button class="small" id="btn-clear-log">Clear</button></div>
-      <div id="log"></div>
-    </section>
+      <!-- Today & queue -------------------------------------------------------->
+      <section class="sec" id="sec-today">
+        <div class="sec-head">
+          <h2>Today &amp; queue</h2>
+          <p>Today's randomized work plan (US Eastern time) and the leads waiting to be handled.</p>
+        </div>
 
-    <section class="card wide">
-      <h2>Server</h2>
-      <form id="server-form" class="row" style="align-items:end">
-        <label class="field grow" style="margin:0"><span>Server URL</span><input type="url" id="server" required></label>
-        <label class="field" style="margin:0;width:160px"><span>Workspace</span><input type="text" id="workspace" required></label>
-        <button type="submit">Save</button>
-      </form>
-      <p class="small muted" style="margin-top:8px">Changing the server or workspace resets the registration.</p>
-      <details style="margin-top:8px">
-        <summary>Last server responses</summary>
-        <div id="raw"></div>
-      </details>
-    </section>
-  </main>
+        <div class="card hidden" id="today-card">
+          <div class="card-head">
+            <div class="grow"><h3>Today <span class="muted" id="today-date"></span></h3></div>
+            <span class="badge" id="today-sent"></span>
+          </div>
+          <div class="meter"><div class="meter-fill" id="today-meter"></div></div>
+          <div class="timeline" id="today-timeline"></div>
+          <div class="timeline-axis"><span>07:00</span><span>11:00</span><span>15:00</span><span>19:00</span><span>23:00</span></div>
+          <div id="today-windows" class="win-list"></div>
+          <dl class="kv-grid" id="today-kv"></dl>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <div class="grow"><h3>Lead queue</h3><p class="desc" id="queue-count"></p></div>
+            <button class="small ghost danger hidden" id="btn-clear-queue" title="Remove all leads from this browser's queue">Clear queue</button>
+          </div>
+          <div class="queue" id="queue"></div>
+        </div>
+      </section>
+
+      <!-- Integrations --------------------------------------------------------->
+      <section class="sec" id="sec-integrations">
+        <div class="sec-head">
+          <h2>Integrations</h2>
+          <p>Keys are stored only in this browser.</p>
+        </div>
+        <div class="two">
+          <div class="card">
+            <div class="card-head">
+              <div class="grow"><h3>Telegram alerts</h3><p class="desc">Registration changes, failures, new messages.</p></div>
+              <span id="tg-status"></span>
+            </div>
+            <form id="tg-form">
+              <label class="field"><span>Chat ID</span>
+                <input type="text" id="tg-chat" placeholder="8401438560" autocomplete="off" spellcheck="false">
+              </label>
+              <label class="field"><span>Bot token <em class="opt">from @BotFather</em></span>
+                <div class="input-group"><input type="password" id="tg-token" placeholder="123456789:AA…" autocomplete="off" spellcheck="false"><button type="button" class="small" id="tg-show">Show</button></div>
+              </label>
+              <div class="actions">
+                <button class="primary" type="submit">Save</button>
+                <button type="button" id="tg-test">Send test</button>
+              </div>
+            </form>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <div class="grow"><h3>Image analysis</h3><p class="desc">Anthropic API key · model <code>claude-opus-5-5</code></p></div>
+              <span id="ai-status"></span>
+            </div>
+            <form id="ai-form">
+              <label class="field"><span>API key</span>
+                <div class="input-group"><input type="password" id="ai-key" placeholder="sk-ant-…" autocomplete="off" spellcheck="false"><button type="button" class="small" id="ai-show">Show</button></div>
+              </label>
+              <div class="actions">
+                <button class="primary" type="submit">Save</button>
+                <button type="button" id="ai-test">Test key</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
 </body>
 </html>

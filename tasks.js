@@ -419,11 +419,13 @@ blue with a red number badge after "Messaging". panel = open / minimized / not-v
 
   const b = await ctx.see("messages-list", `The LinkedIn Messaging panel should be OPEN at the right edge: header "Messaging", "Search messages",
 tabs "Focused" / "Other", then a list of conversations. Each row: round photo, the person's NAME and a time or date on the
-first line, a preview under it. UNREAD rows have the name, preview and time in BOLD and a small BLUE round badge with a number
-at the right; read rows are normal weight. A preview starting with "You:" means the user wrote last.
+first line, a preview under it. A row is UNREAD only if it has a small BLUE round badge with a number at its right end
+(under the date). A row WITHOUT that blue badge has been seen and is NOT unread, even if its text looks dark or bold, even if
+it is recent, and even if its conversation is open in a separate chat window. Ignore separate chat windows entirely: only the
+rows of the list count. A preview starting with "You:" means the user wrote last.
 panel = open / minimized / not-visible.
-newMessage = true if any row is unread (bold + blue badge) or the header is blue with a red badge.
-unreadFrom = the names on the unread rows. topName = the name on the FIRST row of the list.
+unreadFrom = the names on the rows that have the blue number badge (empty if none has one).
+newMessage = true only if unreadFrom is not empty. topName = the name on the FIRST row of the list.
 topFromYou = whether the first row's preview starts with "You:".
 collapse = the chevron (v or ^) at the right end of the panel header, which minimizes the panel.`, {
     type: "object", additionalProperties: false,
@@ -440,8 +442,9 @@ collapse = the chevron (v or ^) at the right end of the panel header, which mini
   if (b.panel !== "open") { log("warn", "Message check: the Messaging panel did not open"); return null; }
 
   const top = (b.topName || "").trim();
-  const result = { top, newMessage: !!b.newMessage, from: b.unreadFrom || [], received: null };
-  if (b.newMessage) {
+  const from = (b.unreadFrom || []).map((n) => n.trim()).filter(Boolean);
+  const result = { top, newMessage: from.length > 0, from, received: null }; // only blue-badge rows count
+  if (result.newMessage) {
     // Alert once per unread conversation: a message still unread at the next
     // check is not news again.
     const before = new Set(ctx.lastUnread || []);

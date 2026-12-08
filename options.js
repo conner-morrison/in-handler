@@ -1,6 +1,6 @@
-import { $, h, send, toast, watchState, pill, stepList, logView, ago } from "./lib/ui.js";
-import { REG_TEXT, CHANNEL_TEXT, MODE_TEXT } from "./lib/status.js";
-import { fmt, activeWindow, nextCheck } from "./lib/schedule.js";
+import { $, h, send, toast, watchState, pill, stepList, ago } from "./lib/ui.js";
+import { isReady, REG_TEXT } from "./lib/status.js";
+import { fmt, activeWindow, nextCheck, etToEpoch } from "./lib/schedule.js";
 
 let filled = false;
 $("#version").textContent = `v${chrome.runtime.getManifest().version}`;
@@ -18,14 +18,10 @@ $("#btn-recheck").addEventListener("click", () => send("recheck").catch(() => {}
 $("#btn-reset").addEventListener("click", () => {
   if (confirm("Forget this registration on this browser? You will need to register and be approved again.")) send("resetRegistration").catch(() => {});
 });
-$("#btn-clear-log").addEventListener("click", () => send("clearLog").catch(() => {}));
-$("#server-form").addEventListener("submit", (e) => {
-  e.preventDefault();
-  const server = $("#server").value, workspace = $("#workspace").value;
-  if (server.trim().replace(/\/+$/, "") === current.server && workspace.trim() === current.workspace) return toast("No change");
-  if (current?.reg?.phase && current.reg.phase !== "unregistered" && !confirm("Changing the server resets the registration. Continue?")) return;
-  send("saveServer", { server, workspace }).then(() => toast("Saved")).catch(() => {});
-});
+// Messages card folds; remember whether it was open.
+const msgFold = $("#messages");
+msgFold.open = localStorage.getItem("messagesOpen") !== "0";
+msgFold.addEventListener("toggle", () => localStorage.setItem("messagesOpen", msgFold.open ? "1" : "0"));
 
 let current = {};
 
@@ -54,13 +50,26 @@ function renderToday(s) {
   if (!day) return;
   const now = Date.now();
   const act = activeWindow(day, now);
-  $("#today-date").textContent = `(${day.date}, ET)`;
-  $("#today-sent").textContent = `${day.sent || 0}/${day.limit} sent`;
+  $("#today-date").textContent = `· ${day.date} ET`;
+  $("#today-sent").textContent = `${day.sent || 0} / ${day.limit} sent`;
+  $("#today-meter").style.width = `${Math.min(100, ((day.sent || 0) / day.limit) * 100)}%`;
+  const stateOf = (w) => (act && w.start === act.start ? "now" : w.end <= now ? "done" : "later");
+
+  // Timeline of the 07:00-23:00 ET day with the work windows on it.
+  const d0 = etToEpoch(day.date, 7 * 60), d1 = etToEpoch(day.date, 23 * 60);
+  const pct = (t) => `${Math.max(0, Math.min(100, ((t - d0) / (d1 - d0)) * 100))}%`;
+  const segs = day.windows.map((w) => h("div", {
+    class: `seg ${stateOf(w)}`, title: `${fmt(w.start)} – ${fmt(w.end)} ET (${w.minutes} min)`,
+    style: `left:${pct(w.start)};width:calc(${pct(w.end)} - ${pct(w.start)})`,
+  }));
+  if (now > d0 && now < d1) segs.push(h("div", { class: "nowline", title: `Now ${fmt(now)} ET`, style: `left:${pct(now)}` }));
+  $("#today-timeline").replaceChildren(...segs);
+
   $("#today-windows").replaceChildren(...day.windows.map((w) => {
-    const state = w === act || (act && w.start === act.start) ? "now" : w.end <= now ? "done" : "later";
-    return h("div", { class: "item row" },
-      h("span", { class: "grow" }, `${fmt(w.start)} – ${fmt(w.end)}`, h("span", { class: "muted" }, `  ${w.minutes} min`)),
-      h("span", { class: `pill tone-${state === "now" ? "run" : state === "done" ? "idle" : "wait"}` }, state === "now" ? "working" : state === "done" ? "done" : "later"));
+    const state = stateOf(w);
+    return h("span", { class: "win" },
+      h("strong", {}, `${fmt(w.start)} – ${fmt(w.end)}`), h("span", { class: "muted" }, `${w.minutes} min`),
+      h("span", { class: `pill tone-${state === "now" ? "run" : state === "done" ? "idle" : "wait"}` }, state === "now" ? "working" : state));
   }));
   const nc = nextCheck(day);
   const mc = s.msgCheck;
@@ -69,7 +78,7 @@ function renderToday(s) {
     ["Next message check", nc ? `${fmt(nc)} ET` : "tomorrow"],
     ["Last message check", mc ? `${fmt(mc.at)} ET · ${mc.newMessage ? `new from ${(mc.from || []).join(", ") || "someone"}` : mc.received ? `${mc.received} received your request` : "nothing new"}` : "—"],
   ];
-  $("#today-kv").replaceChildren(...kv.flatMap(([k, v]) => [h("dt", {}, k), h("dd", {}, v)]));
+  $("#today-kv").replaceChildren(...kv.map(([k, v]) => h("div", {}, h("dt", {}, k), h("dd", {}, v))));
 }
 
 // --- Telegram alerts and image analysis key --------------------------------------
@@ -192,8 +201,6 @@ watchState((s) => {
   if (!filled && s.server) {
     $("#name").value = s.name || "";
     $("#label").value = s.label || "";
-    $("#server").value = s.server;
-    $("#workspace").value = s.workspace;
     filled = true;
   }
   const reg = s.reg || { phase: "unregistered" };
@@ -202,7 +209,12 @@ watchState((s) => {
   renderAgent(s);
   renderToday(s);
   $("#status").replaceChildren(pill(s));
+  // The step-by-step status only while registering; once done, the Register card says so.
+  $("#status-card").classList.toggle("hidden", isReady(s));
   $("#steps").replaceChildren(stepList(s));
+  const regTone = isReady(s) ? "ok" : reg.phase === "declined" || reg.phase === "error" ? "bad" : reg.phase === "unregistered" ? "idle" : "wait";
+  const regText = isReady(s) ? `Registered as ${s.name}` : reg.phase === "approved" ? "Approved · waiting for a channel" : REG_TEXT[reg.phase] || reg.phase;
+  $("#reg-status").replaceChildren(h("span", { class: `pill tone-${regTone}` }, regText));
   $("#reg-msg").textContent = reg.message ? `Server: ${reg.message}` : "";
   $("#btn-register").disabled = reg.phase === "sending";
   $("#btn-register").textContent = reg.phase === "sending" ? "Sending…" : reg.phase === "unregistered" || reg.phase === "declined" || reg.phase === "error" ? "Register" : "Register again";
@@ -210,38 +222,75 @@ watchState((s) => {
   $("#fp").classList.toggle("hidden", !(reg.fingerprint && reg.phase === "pending"));
   $("#fp-code").textContent = reg.fingerprint || "";
 
-  const ch = s.channel || {};
-  const run = s.run || {};
-  const q = s.queue || [];
-  const kv = [
-    ["Server", `${s.server || ""}/${s.workspace || ""}`],
-    ["Connection", s.conn?.ok == null ? "Not contacted yet" : s.conn.ok ? `OK (${ago(s.conn.at) || "now"})` : `Unreachable: ${s.conn.message} (${ago(s.conn.at)})`],
-    ["Registration", `${REG_TEXT[reg.phase] || reg.phase}${reg.at ? ` · ${ago(reg.at)}` : ""}`],
-    ["Name", s.name || "—"],
-    ["Worker id", reg.workerId ? h("code", {}, mask(reg.workerId)) : "—"],
-    ["Channel", ch.phase === "allocated" ? (ch.names || []).join(", ") : `${CHANNEL_TEXT[ch.phase] || "—"}${ch.message ? ` · ${ch.message}` : ""}`],
-    ["Run state", `${MODE_TEXT[run.mode || "stopped"]}${run.at ? ` · since ${ago(run.at)}` : ""}`],
-    ["Linked tab", s.tabId != null ? `${s.tabTitle || "(untitled)"} — ${s.tabUrl}` : "None"],
-    ["Tasks held", `${q.length}${q.length ? ` (${count(q, "queued")} queued, ${count(q, "working")} working, ${count(q, "waiting")} waiting)` : ""}`],
-    ["Batch", s.batch ? `${s.batch.got}/${s.batch.target} · ${s.batch.state}${s.batch.at ? ` · ${ago(s.batch.at)}` : ""}` : "—"],
-    ["Lessons", String((s.lessons || []).length)],
-  ];
-  $("#monitor").replaceChildren(...kv.flatMap(([k, v]) => [h("dt", {}, k), h("dd", {}, v)]));
-  $("#log").replaceChildren(logView(s.log, 300));
-
-  const raw = s.lastRaw || {};
-  $("#raw").replaceChildren(...(Object.keys(raw).length
-    ? Object.entries(raw).map(([k, v]) => h("div", { style: "margin-top:8px" },
-      h("strong", {}, k), h("span", { class: "muted small" }, ` · ${ago(v.at)}`),
-      h("pre", { class: "raw" }, JSON.stringify(redact(v.data), null, 2))))
-    : [h("p", { class: "muted small", style: "margin-top:6px" }, "None yet.")]));
+  renderAccount(s);
+  renderQueue(s);
 });
 
-const count = (q, st) => q.filter((t) => t.status === st).length;
-const mask = (id) => (id.length > 10 ? `${id.slice(0, 4)}…${id.slice(-4)}` : "••••");
+// Registered summary inside the Registration card: name, channel, connection.
+let lastReady = null;
+function renderAccount(s) {
+  const ready = isReady(s);
+  const approved = s.reg?.phase === "approved";
+  $("#reg-summary").classList.toggle("hidden", !approved);
+  if (approved) {
+    const ch = s.channel || {};
+    const tile = (k, v, sub) => h("div", { class: "t" }, h("div", { class: "k" }, k), h("div", { class: "v" }, v), sub ? h("div", { class: "s", title: sub }, sub) : null);
+    const off = s.conn?.ok === false;
+    $("#reg-summary").replaceChildren(
+      tile("Worker", s.name || "—", s.label || ""),
+      tile("Channel", ch.phase === "allocated" ? (ch.names || []).join(", ") : h("span", { class: "pill tone-wait" }, "Waiting"),
+        ch.phase === "allocated" ? "Leads come from this channel" : "A channel has not been assigned yet"),
+      tile("Server", h("span", { class: `pill tone-${off ? "bad" : s.conn?.ok ? "ok" : "idle"}` }, off ? "Unreachable" : s.conn?.ok ? "Connected" : "Not contacted"),
+        off ? s.conn.message : s.conn?.at ? `Checked ${ago(s.conn.at) || "just now"}` : ""));
+  }
+  // Fold the edit form away once everything is set up; open it while registering.
+  if (ready !== lastReady) { $("#reg-edit").open = !ready; lastReady = ready; }
+}
 
-// The worker id is a password; don't print it in the raw view.
-function redact(d) {
-  if (!d || typeof d !== "object") return d;
-  return JSON.parse(JSON.stringify(d, (k, v) => (k === "worker_id" && typeof v === "string" ? mask(v) : v)));
+$("#btn-clear-queue").addEventListener("click", () => {
+  if (confirm("Remove every lead from the queue?\n\nThey are not marked done on the server. The next Run fetches a new batch of 6-10.")) {
+    send("forgetQueue").catch(() => {});
+  }
+});
+
+function renderQueue(s) {
+  const mode = s.run?.mode || "stopped";
+  const q = s.queue || [];
+  $("#btn-clear-queue").classList.toggle("hidden", !q.length);
+  const b = s.batch;
+  $("#queue-count").textContent = b?.state === "fetching" ? `Fetching batch: ${b.got}/${b.target}`
+    : q.length ? `${q.length} in queue · next batch when all are handled` : "";
+  $("#queue").replaceChildren(...(q.length
+    ? q.slice().reverse().map((t) => h("div", { class: "q-item" },
+      h("div", { class: "q-avatar" }, initials(t.body)),
+      h("div", { class: "q-main" },
+        h("strong", {}, preview(t.body)),
+        h("div", { class: "muted" }, `#${t.channel} · seq ${t.seq} · ${ago(t.receivedAt)}${t.note ? ` · ${t.note}` : ""}`)),
+      h("span", { class: `pill tone-${t.status === "working" ? "run" : t.status === "waiting" ? "warn" : "idle"}` }, t.status)))
+    : [h("div", { class: "empty" }, mode === "running" ? "Waiting for leads from the channel…" : "No leads yet. A batch of 6–10 is fetched when you press Run.")]));
+}
+
+function initials(body) {
+  const b = body && typeof body === "object" ? body : {};
+  const name = [b.first_name, b.last_name].filter(Boolean).join(" ") || b.name || "";
+  return name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join("") || "•";
+}
+
+// Highlight the sidebar link of the section in view.
+const navLinks = [...document.querySelectorAll(".side a")];
+const spy = new IntersectionObserver((entries) => {
+  for (const e of entries) {
+    if (!e.isIntersecting) continue;
+    for (const a of navLinks) a.classList.toggle("active", a.getAttribute("href") === `#${e.target.id}`);
+  }
+}, { rootMargin: "-90px 0px -60% 0px" });
+document.querySelectorAll(".sec").forEach((sec) => spy.observe(sec));
+
+function preview(body) {
+  if (body == null) return "(empty)";
+  if (typeof body === "string") return body.slice(0, 120);
+  const who = [body.first_name, body.last_name].filter(Boolean).join(" ");
+  const main = body.title || body.name || who || body.text;
+  const extra = body.url ? ` · ${body.url.replace(/^https?:\/\/(www\.)?/, "")}` : "";
+  return ((main || JSON.stringify(body)) + (main ? extra : "")).toString().slice(0, 120);
 }

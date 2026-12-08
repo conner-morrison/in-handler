@@ -1,5 +1,5 @@
 import { $, h, send, toast, watchState, pill, logView, describeStep, ago } from "./lib/ui.js";
-import { controls, isReady, overall } from "./lib/status.js";
+import { controls, overall } from "./lib/status.js";
 
 const BUTTONS = ["run", "teach", "pause", "resume", "stop"];
 
@@ -22,10 +22,6 @@ $("#btn-approve-all").addEventListener("click", () => approvalId && send("approv
 $("#btn-reject").addEventListener("click", () => {
   if (!approvalId) return;
   send("reject", { id: approvalId, note: $("#reject-note").value }).then(() => { $("#reject-note").value = ""; }).catch(() => {});
-});$("#btn-clear-queue").addEventListener("click", () => {
-  if (confirm("Remove every lead from the queue?\n\nThey are not marked done on the server. The next Run fetches a new batch of 6-10.")) {
-    send("forgetQueue").catch(() => {});
-  }
 });
 
 const addNote = () => {
@@ -51,20 +47,6 @@ watchState((s) => {
     $("#approval-lead").textContent = `${ap.lead} · ${ago(ap.at)}`;
     $("#approval-action").textContent = (ap.sends ? "⚠️ Sends: " : "") + ap.action;
     $("#approval-reason").textContent = ap.reason ? `Agent: ${ap.reason}` : "";
-  }
-
-  // Registration lives only in Settings. Here: the channel, once there is one.
-  const gate = $("#gate");
-  const fill = (...kids) => gate.replaceChildren(...kids.filter(Boolean));
-  gate.classList.toggle("hidden", !isReady(s));
-  if (isReady(s)) {
-    fill(
-      h("div", { class: "row" },
-        h("div", { class: "grow" },
-          h("div", { class: "small muted" }, "Channel"),
-          h("strong", {}, (s.channel?.names || []).join(", "))),
-        s.conn?.ok === false ? h("span", { class: "pill tone-bad" }, "Server unreachable") : h("span", { class: "pill tone-ok" }, "Connected")),
-      s.conn?.ok === false ? h("p", { class: "notice bad small", style: "margin-top:8px" }, s.conn.message) : null);
   }
 
   // Linked tab
@@ -111,46 +93,5 @@ watchState((s) => {
     $("#btn-note").disabled = mode !== "teaching";
   }
 
-  // Queue
-  const q = s.queue || [];
-  $("#btn-clear-queue").classList.toggle("hidden", !q.length);
-  const b = s.batch;
-  $("#queue-count").textContent = b?.state === "fetching" ? `Fetching batch: ${b.got}/${b.target}`
-    : q.length ? `${q.length} in queue · next batch when all are handled` : "";
-  $("#queue").replaceChildren(...(q.length
-    ? q.slice().reverse().map((t) => h("div", { class: "item" },
-      h("div", { class: "row" },
-        h("strong", { class: "grow truncate" }, preview(t.body)),
-        h("span", { class: `pill tone-${t.status === "working" ? "run" : t.status === "waiting" ? "warn" : "idle"}` }, t.status)),
-      h("div", { class: "muted small" }, `#${t.channel} · seq ${t.seq} · ${ago(t.receivedAt)}${t.note ? ` · ${t.note}` : ""}`)))
-    : [h("div", { class: "muted small" }, mode === "running" ? "Waiting for leads from the channel…" : "No leads. A batch of 6–10 is fetched when you press Run.")]));
-
-  // Lessons
-  const lessons = s.lessons || [];
-  $("#lessons").replaceChildren(...(lessons.length
-    ? lessons.slice().reverse().map((l) => h("div", { class: "item row" },
-      h("div", { class: "grow" },
-        h("strong", {}, l.name), " ",
-        h("span", { class: "muted small" }, `${l.steps.length} steps · ${ago(l.createdAt)}`)),
-      h("button", { class: "small", title: "Download as JSON", onclick: () => download(l) }, "Export"),
-      h("button", { class: "small danger", onclick: () => confirm(`Delete ${l.name}?`) && send("deleteLesson", { id: l.id }) }, "Delete")))
-    : [h("div", { class: "muted small" }, "Nothing taught yet. Press Teach, do the task in the linked tab, then Stop.")]));
-
   $("#log").replaceChildren(logView(s.log, 80));
 });
-
-function preview(body) {
-  if (body == null) return "(empty)";
-  if (typeof body === "string") return body.slice(0, 120);
-  const who = [body.first_name, body.last_name].filter(Boolean).join(" ");
-  const main = body.title || body.name || who || body.text;
-  const extra = body.url ? ` · ${body.url.replace(/^https?:\/\/(www\.)?/, "")}` : "";
-  return ((main || JSON.stringify(body)) + (main ? extra : "")).toString().slice(0, 120);
-}
-
-function download(lesson) {
-  const blob = new Blob([JSON.stringify(lesson, null, 2)], { type: "application/json" });
-  const a = h("a", { href: URL.createObjectURL(blob), download: `${lesson.name.replace(/\W+/g, "-")}.json` });
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-}
