@@ -25,6 +25,7 @@
       <a href="#sec-handling"><span class="ico">⚙️</span>Lead handling</a>
       <a href="#sec-today"><span class="ico">🗓️</span>Today &amp; queue</a>
       <a href="#sec-integrations"><span class="ico">🔌</span>Integrations</a>
+      <a href="#sec-log"><span class="ico">📄</span>Activity log</a>
     </nav>
 
     <main class="content">
@@ -203,6 +204,21 @@
               </div>
             </form>
           </div>
+        </div>
+      </section>
+
+      <!-- Activity log --------------------------------------------------------->
+      <section class="sec" id="sec-log">
+        <div class="sec-head">
+          <h2>Activity log</h2>
+          <p>What the extension did, step by step.</p>
+        </div>
+        <div class="card">
+          <div class="card-head">
+            <div class="grow"><h3>Log file</h3><p class="desc" id="log-info"></p></div>
+            <button class="primary" id="btn-download-log" disabled>Download log file</button>
+          </div>
+          <p class="small muted" style="margin:0">The file can contain lead names, profile links and message details. Check it before sharing.</p>
         </div>
       </section>
     </main>

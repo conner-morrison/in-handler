@@ -224,6 +224,7 @@ watchState((s) => {
 
   renderAccount(s);
   renderQueue(s);
+  renderLog(s);
 });
 
 // Registered summary inside the Registration card: name, channel, connection.
@@ -268,6 +269,39 @@ function renderQueue(s) {
         h("div", { class: "muted" }, `#${t.channel} · seq ${t.seq} · ${ago(t.receivedAt)}${t.note ? ` · ${t.note}` : ""}`)),
       h("span", { class: `pill tone-${t.status === "working" ? "run" : t.status === "waiting" ? "warn" : "idle"}` }, t.status)))
     : [h("div", { class: "empty" }, mode === "running" ? "Waiting for leads from the channel…" : "No leads yet. A batch of 6–10 is fetched when you press Run.")]));
+}
+
+// --- Activity log download ---------------------------------------------------------
+// Local time with the UTC offset, e.g. 2026-12-24 09:05:03.120 +02:00
+function stamp(t) {
+  const d = new Date(t);
+  const off = -d.getTimezoneOffset();
+  const p = (n, w = 2) => String(n).padStart(w, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}.${p(d.getMilliseconds(), 3)} `
+    + `${off < 0 ? "-" : "+"}${p(Math.floor(Math.abs(off) / 60))}:${p(Math.abs(off) % 60)}`;
+}
+
+$("#btn-download-log").addEventListener("click", () => {
+  const entries = current.log || [];
+  if (!entries.length) return toast("The log is empty.");
+  const now = Date.now();
+  const lines = [
+    `In-Handler v${chrome.runtime.getManifest().version} activity log`,
+    `Exported ${stamp(now)}, ${entries.length} entries`,
+    "",
+    // Multi-line messages: continuation lines are indented.
+    ...entries.map((e) => `${stamp(e.t)}  ${String(e.level).toUpperCase().padEnd(5)}  ${String(e.text).replace(/\r?\n/g, "\n    ")}`),
+  ];
+  const url = URL.createObjectURL(new Blob([lines.join("\n") + "\n"], { type: "text/plain;charset=utf-8" }));
+  h("a", { href: url, download: `in-handler-${stamp(now).slice(0, 19).replace(" ", "_").replace(/:/g, "-")}.log` }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+});
+
+function renderLog(s) {
+  const log = s.log || [];
+  $("#btn-download-log").disabled = !log.length;
+  $("#log-info").textContent = log.length
+    ? `${log.length} entr${log.length > 1 ? "ies" : "y"} since ${new Date(log[0].t).toLocaleString()}` : "Nothing logged yet.";
 }
 
 function initials(body) {
