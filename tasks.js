@@ -114,6 +114,7 @@ What you know about LinkedIn (taught by the user):
   If it shows "Pending" or "Withdraw invitation" instead of Connect, the invitation is already out.
 - Connect opens a dialog "Add a note to your invitation?" (title WITH a question mark) naming the person in bold, with "Add a note" (outlined)
   and "Send without a note" (filled). Never use "Send without a note".
+- For some people Connect opens a dialog that asks for their email address instead (to prove you know them). They cannot be invited: never type an email address.
 - "Add a note" turns it into "Add a note to your invitation" (no question mark) with a big text box, a gold "PREMIUM" label under it at the left
   and a counter like "0/300" at the right, then "Cancel" and "Send" (grey until there is text, then filled blue).
 - Success: a white notice at the BOTTOM LEFT with a green check "Invitation sent to <first name>.", and/or the first button turns into "Pending".
@@ -124,13 +125,14 @@ Never click: Report, Block, Remove connection, Withdraw, Following/Unfollow, any
 1. Read the intro card. Degree "· 1st" -> finish skipped_connected. First button "Pending" -> finish skipped_pending.
 2. If the first button is Connect, click it. Otherwise click the More button (after "Save in Sales Navigator": the word "More" or a round "…"),
    then click "Connect" in the menu (if it shows Pending/Withdraw instead, press Escape and finish skipped_pending).
-3. In "Add a note to your invitation?", check the bold name is ${first}'s, then click "Add a note".
+3. If a dialog asks for ${first}'s email address, now or at any later step before sending: press Escape and finish skipped_email.
+   Otherwise, in "Add a note to your invitation?", check the bold name is ${first}'s, then click "Add a note".
 4. In the note editor read the counter under the text box. If the limit is not 300 (e.g. "0/200"), or a message says personalized invitations
    are used up / try Premium: press Escape and finish premium_out.
 5. Click inside the text box, then call paste_message. The counter must then read ${message.text.length}/300.
 6. Click "Send" (sends = true). Then wait 2 seconds.
 7. "Invitation sent to ${first}." at the bottom left, or the first button now "Pending" -> finish sent. An error message -> finish error.
-If anything unexpected appears, press Escape if a dialog is open and finish error with what you saw.`;
+If anything else unexpected appears, press Escape if a dialog is open and finish error with what you saw.`;
 
   let approveAll = false;
   const ask = async (action, said, point, sends = false) => {
@@ -187,6 +189,7 @@ If anything unexpected appears, press Escape if a dialog is open and finish erro
   if (res.status === "sent") { log("ok", `${first}: invitation sent (${res.detail})`); return { done: true, sent: true }; }
   if (res.status === "skipped_connected") { log("info", `${first}: already connected, skipped`); return { done: true }; }
   if (res.status === "skipped_pending") { log("info", `${first}: invitation already pending, skipped`); return { done: true }; }
+  if (res.status === "skipped_email") return skipEmail(ctx, first);
   if (res.status === "premium_out") {
     await ctx.pause("Premium is out");
     ctx.alert(`⚠️ Premium is out: the invitation note limit is not ${NOTE_LIMIT} (${res.detail}). Running is paused.`);
@@ -282,12 +285,12 @@ items = the labels you can see in the menu, top to bottom.`, {
 "Add a note to your invitation?" with two buttons at the bottom right: "Add a note" (outlined blue) and
 "Send without a note" (filled blue), and an X at the top right.
 dialog = "add-note-question" for that one, "note-editor" if it already shows a note text box ("Add a note to your invitation"
-without the question mark), "other" for any other dialog, "none" if there is no dialog.
+without the question mark), "email-required" if the dialog asks for the person's email address before you can connect, "other" for any other dialog, "none" if there is no dialog.
 title = the dialog's title. nameInText = the person's name shown in bold in the dialog text, if any.
 addNote = the "Add a note" button. close = the X.`, {
     type: "object", additionalProperties: false, required: ["dialog", "title", "nameInText", "addNote", "close"],
     properties: {
-      dialog: { type: "string", enum: ["add-note-question", "note-editor", "other", "none"] },
+      dialog: { type: "string", enum: ["add-note-question", "note-editor", "email-required", "other", "none"] },
       title: { type: "string" },
       nameInText: { type: "string" },
       addNote: target("the Add a note button"),
@@ -295,6 +298,10 @@ addNote = the "Add a note" button. close = the X.`, {
     },
   }, ["addNote", "close"]);
 
+  if (d.dialog === "email-required") {
+    await ctx.input.key("Escape");
+    return skipEmail(ctx, first);
+  }
   if (d.dialog === "add-note-question") {
     if (d.nameInText && !d.nameInText.toLowerCase().includes(first.toLowerCase())) {
       await ctx.input.key("Escape");
@@ -469,6 +476,13 @@ collapse = the chevron (v or ^) at the right end of the panel header, which mini
     await ctx.input.click(b.collapse.x, b.collapse.y, b.collapse.w, b.collapse.h);
   }
   return result;
+}
+
+// LinkedIn wants the person's email address before it lets anyone invite them.
+// Retrying cannot help: the lead counts as handled and the run goes on to the next one.
+function skipEmail(ctx, first) {
+  ctx.log("warn", `${first}: LinkedIn asks for their email address to connect, skipped`);
+  return { done: true };
 }
 
 // Any failure pauses the run and sends a Telegram alert; the lead stays queued.
