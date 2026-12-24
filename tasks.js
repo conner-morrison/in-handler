@@ -122,7 +122,9 @@ What you know about LinkedIn (taught by the user):
 Never click: Report, Block, Remove connection, Withdraw, Following/Unfollow, anything in the right-hand column, the Messaging panel or chat tabs.`;
 
   const taskText = `Task: send a LinkedIn connection request WITH a personal note to ${first}, whose profile is on screen.
-1. Read the intro card. Degree "· 1st" -> finish skipped_connected. First button "Pending" -> finish skipped_pending.
+1. If LinkedIn says the page or profile does not exist ("This page doesn't exist", "Page not found") -> finish skipped_not_found.
+   Only for that: a login page, a blank page, "Something went wrong" or any other error is finish error.
+   Otherwise read the intro card. Degree "· 1st" -> finish skipped_connected. First button "Pending" -> finish skipped_pending.
 2. If the first button is Connect, click it. Otherwise click the More button (after "Save in Sales Navigator": the word "More" or a round "…"),
    then click "Connect" in the menu (if it shows Pending/Withdraw instead, press Escape and finish skipped_pending).
 3. If a dialog asks for ${first}'s email address, now or at any later step before sending: press Escape and finish skipped_email.
@@ -190,6 +192,7 @@ If anything else unexpected appears, press Escape if a dialog is open and finish
   if (res.status === "skipped_connected") { log("info", `${first}: already connected, skipped`); return { done: true }; }
   if (res.status === "skipped_pending") { log("info", `${first}: invitation already pending, skipped`); return { done: true }; }
   if (res.status === "skipped_email") return skipEmail(ctx, first);
+  if (res.status === "skipped_not_found") return skipNotFound(ctx, first);
   if (res.status === "premium_out") {
     await ctx.pause("Premium is out");
     ctx.alert(`⚠️ Premium is out: the invitation note limit is not ${NOTE_LIMIT} (${res.detail}). Running is paused.`);
@@ -213,8 +216,8 @@ async function scriptedConnect(ctx) {
 
   // 1. What state is the profile in?
   const profilePrompt = `${PAGE}
-Report: page = "profile" if a LinkedIn profile intro card is visible, "error" if LinkedIn shows an error / page not found /
-the profile is unavailable, "loading" if it is still blank or loading, otherwise "not-profile".
+Report: page = "profile" if a LinkedIn profile intro card is visible, "not-found" only if LinkedIn says the page or
+profile does not exist ("This page doesn't exist", "Page not found"), "error" if LinkedIn shows any other error, "loading" if it is still blank or loading, otherwise "not-profile".
 degree = the degree right after the lead's name. firstButton = the label of the FIRST button in the intro card's button row.
 connect = that row's Connect button if it is there. more = that row's More button (word "More" or round "…").
 dialogOpen = true if a dialog or menu covers the page.`;
@@ -222,7 +225,7 @@ dialogOpen = true if a dialog or menu covers the page.`;
     type: "object", additionalProperties: false,
     required: ["page", "degree", "firstButton", "dialogOpen", "connect", "more", "notes"],
     properties: {
-      page: { type: "string", enum: ["profile", "error", "loading", "not-profile"] },
+      page: { type: "string", enum: ["profile", "not-found", "error", "loading", "not-profile"] },
       degree: { type: "string", enum: ["1st", "2nd", "3rd", "none", "unknown"] },
       firstButton: { type: "string", enum: ["Message", "Connect", "Pending", "Follow", "Other", "None"] },
       dialogOpen: { type: "boolean" },
@@ -236,6 +239,7 @@ dialogOpen = true if a dialog or menu covers the page.`;
     await ctx.wait(4000);
     p = await ctx.see("profile-retry", profilePrompt, profileSchema, ["connect", "more"]);
   }
+  if (p.page === "not-found") return skipNotFound(ctx, first);
   if (p.page !== "profile") return fail(ctx, `${first}: the profile did not show (${p.page}). ${p.notes || ""}`);
   if (p.dialogOpen) { await ctx.input.key("Escape"); await ctx.wait(1000); }
 
@@ -482,6 +486,12 @@ collapse = the chevron (v or ^) at the right end of the panel header, which mini
 // Retrying cannot help: the lead counts as handled and the run goes on to the next one.
 function skipEmail(ctx, first) {
   ctx.log("warn", `${first}: LinkedIn asks for their email address to connect, skipped`);
+  return { done: true };
+}
+
+// The profile was deleted or its address changed: nothing to invite, go on to the next lead.
+function skipNotFound(ctx, first) {
+  ctx.log("warn", `${first}: the LinkedIn profile page does not exist, skipped`);
   return { done: true };
 }
 
