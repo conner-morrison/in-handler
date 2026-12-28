@@ -1,5 +1,5 @@
 // What the extension does with one lead from the relay, in the linked tab:
-// send a LinkedIn connection request with a personal note.
+// send a LinkedIn connection request, with a personal note or without one (Settings).
 //
 // The extension never reads the page. It looks at screenshots through Claude
 // (ctx.see) to know where things are and what state the page is in, and acts
@@ -13,6 +13,7 @@
 //   input                { click(x,y), paste(text), key(k), wheel(x,y,dy) }
 //   wait(ms)
 //   templates            message templates from Settings: [{ id, name, text }]
+//   withoutNote          true = send invitations without a note (Settings > Lead handling)
 //   knowledge            knowledge/ base: .get("linkedin-profile"), .forUrl(url)
 // }
 // Return { done: true } when the lead is handled (acknowledged on the server),
@@ -86,6 +87,7 @@ export async function handleTask(ctx) {
 
 // --- agent engine: Claude decides each action from screenshots, with approval ------
 const FORBIDDEN = /\b(report|block|remove connection|withdraw|unfollow|following)\b/i;
+const WITHOUT_NOTE = /\bwithout (a |adding a )?note\b/i;
 
 async function agentConnect(ctx) {
   const { task, log } = ctx;
@@ -93,8 +95,9 @@ async function agentConnect(ctx) {
   const url = task.body?.url;
   if (!url || !/^https:\/\/(www\.)?linkedin\.com\//.test(url)) return fail(ctx, `Lead ${task.key} has no LinkedIn URL`);
   if (!first) return fail(ctx, `Lead ${task.key} has no first name`);
-  const message = compose(ctx.templates, first);
-  if (!message) return fail(ctx, `${first}: no message template fits in ${NOTE_LIMIT} characters with the name`);
+  const noNote = !!ctx.withoutNote;
+  const message = noNote ? null : compose(ctx.templates, first);
+  if (!noNote && !message) return fail(ctx, `${first}: no message template fits in ${NOTE_LIMIT} characters with the name`);
 
   log("info", `Lead ${task.key}: ${first}, opening ${url} (agent)`);
   await ctx.navigate(url);
@@ -113,7 +116,7 @@ What you know about LinkedIn (taught by the user):
 - The More menu is a white drop-down: View in Sales Navigator, Send profile in a message, Save to PDF, Follow, Connect, Report…, Block…, About this member.
   If it shows "Pending" or "Withdraw invitation" instead of Connect, the invitation is already out.
 - Connect opens a dialog "Add a note to your invitation?" (title WITH a question mark) naming the person in bold, with "Add a note" (outlined)
-  and "Send without a note" (filled). Never use "Send without a note".
+  and "Send without a note" (filled). ${noNote ? `Use "Send without a note": it sends the invitation at once. Never use "Add a note".` : `Never use "Send without a note".`}
 - For some people Connect opens a dialog that asks for their email address instead (to prove you know them). They cannot be invited: never type an email address.
 - "Add a note" turns it into "Add a note to your invitation" (no question mark) with a big text box, a gold "PREMIUM" label under it at the left
   and a counter like "0/300" at the right, then "Cancel" and "Send" (grey until there is text, then filled blue).
@@ -121,19 +124,24 @@ What you know about LinkedIn (taught by the user):
 
 Never click: Report, Block, Remove connection, Withdraw, Following/Unfollow, anything in the right-hand column, the Messaging panel or chat tabs.`;
 
-  const taskText = `Task: send a LinkedIn connection request WITH a personal note to ${first}, whose profile is on screen.
+  const sendSteps = noNote
+    ? `   Otherwise, in "Add a note to your invitation?", check the bold name is ${first}'s, then click "Send without a note" (sends = true).
+4. Wait 2 seconds.
+5.`
+    : `   Otherwise, in "Add a note to your invitation?", check the bold name is ${first}'s, then click "Add a note".
+4. In the note editor read the counter under the text box. If the limit is not 300 (e.g. "0/200"), or a message says personalized invitations
+   are used up / try Premium: press Escape and finish premium_out.
+5. Click inside the text box, then call paste_message. The counter must then read ${message.text.length}/300.
+6. Click "Send" (sends = true). Then wait 2 seconds.
+7.`;
+  const taskText = `Task: send a LinkedIn connection request ${noNote ? "WITHOUT a note" : "WITH a personal note"} to ${first}, whose profile is on screen.
 1. If LinkedIn says the page or profile does not exist ("This page doesn't exist", "Page not found") -> finish skipped_not_found.
    Only for that: a login page, a blank page, "Something went wrong" or any other error is finish error.
    Otherwise read the intro card. Degree "· 1st" -> finish skipped_connected. First button "Pending" -> finish skipped_pending.
 2. If the first button is Connect, click it. Otherwise click the More button (after "Save in Sales Navigator": the word "More" or a round "…"),
    then click "Connect" in the menu (if it shows Pending/Withdraw instead, press Escape and finish skipped_pending).
 3. If a dialog asks for ${first}'s email address, now or at any later step before sending: press Escape and finish skipped_email.
-   Otherwise, in "Add a note to your invitation?", check the bold name is ${first}'s, then click "Add a note".
-4. In the note editor read the counter under the text box. If the limit is not 300 (e.g. "0/200"), or a message says personalized invitations
-   are used up / try Premium: press Escape and finish premium_out.
-5. Click inside the text box, then call paste_message. The counter must then read ${message.text.length}/300.
-6. Click "Send" (sends = true). Then wait 2 seconds.
-7. "Invitation sent to ${first}." at the bottom left, or the first button now "Pending" -> finish sent. An error message -> finish error.
+${sendSteps} "Invitation sent to ${first}." at the bottom left, or the first button now "Pending" -> finish sent. An error message -> finish error.
 If anything else unexpected appears, press Escape if a dialog is open and finish error with what you saw.`;
 
   let approveAll = false;
@@ -148,12 +156,16 @@ If anything else unexpected appears, press Escape if a dialog is open and finish
   const act = async (name, input, said) => {
     if (name === "click") {
       if (FORBIDDEN.test(input.target || "")) return `Refused: clicking "${input.target}" is never allowed. Choose another action.`;
-      const r = await ask(`Click: ${input.target}`, said, { x: input.x, y: input.y }, !!input.sends);
+      const without = WITHOUT_NOTE.test(input.target || "");
+      if (without && !noNote) return "Refused: the invitation must have a note. Click \"Add a note\" instead.";
+      if (noNote && !without && /\badd a note\b/i.test(input.target || "")) return "Refused: this invitation goes without a note. Click \"Send without a note\" instead.";
+      const r = await ask(`Click: ${input.target}`, said, { x: input.x, y: input.y }, !!input.sends || without);
       if (!r.ok) return rejected(r);
       await ctx.input.click(input.x, input.y, input.w, input.h);
       return `Clicked ${input.target}.`;
     }
     if (name === "paste_message") {
+      if (noNote) return "Refused: this invitation goes without a note.";
       const r = await ask(`Paste the note (template "${message.template}", ${message.text.length} characters)`, said, null);
       if (!r.ok) return rejected(r);
       await ctx.input.paste(message.before);
@@ -291,16 +303,17 @@ items = the labels you can see in the menu, top to bottom.`, {
 dialog = "add-note-question" for that one, "note-editor" if it already shows a note text box ("Add a note to your invitation"
 without the question mark), "email-required" if the dialog asks for the person's email address before you can connect, "other" for any other dialog, "none" if there is no dialog.
 title = the dialog's title. nameInText = the person's name shown in bold in the dialog text, if any.
-addNote = the "Add a note" button. close = the X.`, {
-    type: "object", additionalProperties: false, required: ["dialog", "title", "nameInText", "addNote", "close"],
+addNote = the "Add a note" button. sendWithout = the "Send without a note" button. close = the X.`, {
+    type: "object", additionalProperties: false, required: ["dialog", "title", "nameInText", "addNote", "sendWithout", "close"],
     properties: {
       dialog: { type: "string", enum: ["add-note-question", "note-editor", "email-required", "other", "none"] },
       title: { type: "string" },
       nameInText: { type: "string" },
       addNote: target("the Add a note button"),
+      sendWithout: target("the Send without a note button"),
       close: target("the X close button of the dialog"),
     },
-  }, ["addNote", "close"]);
+  }, ["addNote", "sendWithout", "close"]);
 
   if (d.dialog === "email-required") {
     await ctx.input.key("Escape");
@@ -311,11 +324,17 @@ addNote = the "Add a note" button. close = the X.`, {
       await ctx.input.key("Escape");
       return fail(ctx, `${first}: the invitation dialog names "${d.nameInText}", not the lead`);
     }
+    if (ctx.withoutNote) {
+      if (!d.sendWithout.found) { await ctx.input.key("Escape"); return fail(ctx, `${first}: no "Send without a note" button in the dialog`); }
+      log("info", `${first}: sending the invitation without a note`);
+      await ctx.input.click(d.sendWithout.x, d.sendWithout.y, d.sendWithout.w, d.sendWithout.h);
+      return confirmSent(ctx, first);
+    }
     if (!d.addNote.found) { await ctx.input.key("Escape"); return fail(ctx, `${first}: no "Add a note" button in the dialog`); }
     await ctx.input.click(d.addNote.x, d.addNote.y, d.addNote.w, d.addNote.h);
     await ctx.wait(1000);
-  } else if (d.dialog !== "note-editor") {
-    if (d.dialog === "other") await ctx.input.key("Escape");
+  } else if (d.dialog !== "note-editor" || ctx.withoutNote) {
+    if (d.dialog !== "none") await ctx.input.key("Escape");
     return fail(ctx, `${first}: expected the invitation dialog, saw ${d.dialog === "none" ? "no dialog" : `"${d.title}"`}`);
   }
 
@@ -367,9 +386,14 @@ character counter like "0/300", then "Cancel" and "Send" at the bottom right. di
   }
   if (!f.send.found || !f.sendEnabled) { await ctx.input.key("Escape"); return fail(ctx, `${first}: Send is not available`); }
 
-  // 6. Send, then check the result.
+  // 6. Send.
   log("info", `${first}: sending the invitation`);
   await ctx.input.click(f.send.x, f.send.y, f.send.w, f.send.h);
+  return confirmSent(ctx, first);
+}
+
+// After the invitation was sent: did LinkedIn accept it?
+async function confirmSent(ctx, first) {
   await ctx.wait(2000);
   const r = await ctx.see("result", `${PAGE}
 An invitation was just sent. Success shows as a small white notice at the BOTTOM LEFT with a green check mark:
@@ -388,7 +412,7 @@ errorText = any error text.`, {
   });
 
   if (r.result === "sent") {
-    log("ok", `${first}: invitation sent (${r.toast || "Pending shown"})`);
+    ctx.log("ok", `${first}: invitation sent (${r.toast || "Pending shown"})`);
     return { done: true, sent: true };
   }
   return fail(ctx, `${first}: invitation not confirmed (${r.result}${r.errorText ? `: ${r.errorText}` : ""})`);

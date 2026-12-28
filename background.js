@@ -37,7 +37,7 @@ const DEFAULTS = {
   templates: [],
   runLimit: null,
   runOverride: false, // a limited test run started with "now": ignores the work windows until its limit is used up
-  agent: { engine: "agent", approval: "every" }, // engine: agent | scripted ; approval: every | send | never
+  agent: { engine: "agent", approval: "every", withoutNote: false }, // engine: agent | scripted ; approval: every | send | never ; withoutNote: send invitations with no message
   approval: null,     // the action waiting for the user's approval (agent mode)
   day: null,          // today's plan (lib/schedule.js): windows, limit, sent, message checks
   nextFetchAt: null,  // the next batch is fetched at this time (10-20 min after the queue empties)
@@ -514,6 +514,7 @@ function makeCtx(task, signal, input) {
     }),
     see: (step, prompt, schema, points = []) => see(task, step, prompt, schema, points, signal),
     engine: S.agent?.engine || "agent",
+    withoutNote: !!S.agent?.withoutNote,
     approve: (req) => requestApproval(task, req, input, signal),
     runAgent: ({ system, task: text, act, onStep }) => runAgent({
       apiKey: S.vision.apiKey, system, task: text, act, onStep, signal,
@@ -897,7 +898,7 @@ const commands = {
   async run({ limit, now } = {}) {
     requireWorkable();
     if (!S.vision?.apiKey) throw new Error("Save an image analysis API key in Settings first: the extension needs it to see the page.");
-    if (!S.templates?.length) throw new Error("Add at least one message template in Settings first.");
+    if (!S.agent?.withoutNote && !S.templates?.length) throw new Error("Add at least one message template in Settings first.");
     const lim = Number.isInteger(limit) && limit > 0 ? limit : null;
     await patch({ runLimit: lim, runOverride: !!(now && lim) });
     if (now && lim) await log("info", `Test run: ${lim} lead${lim > 1 ? "s" : ""} now, outside the schedule`);
@@ -984,11 +985,11 @@ const commands = {
     await log("warn", `Rejected: ${S.approval?.action || ""}${note ? ` (${note})` : ""}`);
     approvalWaiter.resolve({ ok: false, note: (note || "").trim() });
   },
-  async saveAgent({ engine, approval }) {
+  async saveAgent({ engine, approval, withoutNote }) {
     if (!["agent", "scripted"].includes(engine)) throw new Error("Unknown engine");
     if (!["every", "send", "never"].includes(approval)) throw new Error("Unknown approval mode");
-    await patch({ agent: { engine, approval } });
-    await log("info", `Lead handling: ${engine === "agent" ? "agent" : "taught procedure"}, approval: ${approval}`);
+    await patch({ agent: { engine, approval, withoutNote: !!withoutNote } });
+    await log("info", `Lead handling: ${engine === "agent" ? "agent" : "taught procedure"}, approval: ${approval}, invitations ${withoutNote ? "without" : "with"} a note`);
   },
   async deleteLesson({ id }) { await patch({ lessons: S.lessons.filter((l) => l.id !== id) }); },
   async clearLog() { await patch({ log: [] }); },

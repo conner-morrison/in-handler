@@ -30,16 +30,17 @@ let agentFilled = false;
 $("#agent-form").addEventListener("submit", (e) => {
   e.preventDefault();
   const f = new FormData($("#agent-form"));
-  send("saveAgent", { engine: f.get("engine"), approval: f.get("approval") }).then(() => toast("Saved")).catch(() => {});
+  send("saveAgent", { engine: f.get("engine"), approval: f.get("approval"), withoutNote: f.has("withoutNote") }).then(() => toast("Saved")).catch(() => {});
 });
 function renderAgent(s) {
   const a = s.agent || { engine: "agent", approval: "every" };
   if (!agentFilled && s.server) {
     for (const r of document.querySelectorAll('#agent-form input[name="engine"]')) r.checked = r.value === a.engine;
     for (const r of document.querySelectorAll('#agent-form input[name="approval"]')) r.checked = r.value === a.approval;
+    $('#agent-form input[name="withoutNote"]').checked = !!a.withoutNote;
     agentFilled = true;
   }
-  const label = a.engine === "agent" ? `Agent · ${{ every: "ask every action", send: "ask before sending", never: "no approval" }[a.approval]}` : "Taught procedure";
+  const label = (a.engine === "agent" ? `Agent · ${{ every: "ask every action", send: "ask before sending", never: "no approval" }[a.approval]}` : "Taught procedure") + (a.withoutNote ? " · without a note" : " · with a note");
   $("#agent-status").replaceChildren(h("span", { class: `pill tone-${a.engine === "agent" ? "teach" : "idle"}` }, label));
 }
 
