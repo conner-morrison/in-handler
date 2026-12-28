@@ -110,10 +110,10 @@
               <div class="opt-tiles">
                 <label class="tile"><input type="radio" name="engine" value="agent">
                   <span class="tile-title">Agent</span>
-                  <span class="tile-desc">Claude looks at each screenshot and decides the next action.</span></label>
+                  <span class="tile-desc">Step by step like the taught procedure, with approvals. If a screen is unexpected, Claude decides what to do.</span></label>
                 <label class="tile"><input type="radio" name="engine" value="scripted">
                   <span class="tile-title">Taught procedure</span>
-                  <span class="tile-desc">Fixed steps; Claude only reads each screenshot. Cheaper.</span></label>
+                  <span class="tile-desc">Fixed steps only, without approvals. Pauses if a screen is unexpected.</span></label>
               </div>
             </div>
             <div class="opt-group">
@@ -135,6 +135,12 @@
               <label class="tile"><input type="checkbox" name="withoutNote">
                 <span class="tile-title">Send without a note</span>
                 <span class="tile-desc">Connection requests go out with no message; templates are not used. Unchecked: a note from your templates is added.</span></label>
+            </div>
+            <div class="opt-group">
+              <div class="opt-label">Speed</div>
+              <label class="tile"><input type="checkbox" name="fastMode">
+                <span class="tile-title">Fast mode</span>
+                <span class="tile-desc">The same Claude model answers faster, but its tokens cost twice as much.</span></label>
             </div>
             <div class="actions"><button class="primary" type="submit">Save</button></div>
           </form>

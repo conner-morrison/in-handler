@@ -12,7 +12,7 @@ import { etDate, makeDay, activeWindow, nextWindow, dueCheck, describe, fmt } fr
 import { capturePage, shoot, scrollTab, measureTab } from "./lib/capture.js";
 import { loadKnowledge } from "./lib/knowledge.js";
 import { sendTelegram, testClaudeKey } from "./lib/notify.js";
-import { analyze } from "./lib/vision.js";
+import { analyze, thumbprint, changed } from "./lib/vision.js";
 import { Input } from "./lib/input.js";
 import { runAgent } from "./lib/agent.js";
 
@@ -37,7 +37,7 @@ const DEFAULTS = {
   templates: [],
   runLimit: null,
   runOverride: false, // a limited test run started with "now": ignores the work windows until its limit is used up
-  agent: { engine: "agent", approval: "every", withoutNote: false }, // engine: agent | scripted ; approval: every | send | never ; withoutNote: send invitations with no message
+  agent: { engine: "agent", approval: "every", withoutNote: false, fastMode: false }, // engine: agent | scripted ; approval: every | send | never ; withoutNote: send invitations with no message ; fastMode: faster Claude answers at a higher token price
   approval: null,     // the action waiting for the user's approval (agent mode)
   day: null,          // today's plan (lib/schedule.js): windows, limit, sent, message checks
   nextFetchAt: null,  // the next batch is fetched at this time (10-20 min after the queue empties)
@@ -463,14 +463,45 @@ async function setTask(key, fields) {
 // Screenshot of the linked tab -> Claude -> structured answer. The page itself
 // is never read; positions come back in page (CSS) pixels for Input.
 let shotNo = 0;
-async function see(task, step, prompt, schema, points, signal) {
+// One screenshot of the linked tab. With input attached it goes through the debugger
+// connection (quick, no rate limit); otherwise, or if that fails, through the tabs API.
+async function capture(tabId, input = null) {
+  const tab = await chrome.tabs.update(tabId, { active: true });
+  const m = await measureTab(tabId).catch(() => null);
+  const dpr = m?.dpr || 1;
+  if (input?.attached) {
+    try { return { dataUrl: await input.screenshot(), dpr }; } catch { /* use the tabs API */ }
+  }
+  const visible = () => chrome.tabs.captureVisibleTab(tab.windowId, { format: "png" });
+  const dataUrl = await visible().catch(async () => { // e.g. more than 2 captures in a second
+    await new Promise((r) => setTimeout(r, 700));
+    return visible();
+  });
+  return { dataUrl, dpr };
+}
+
+// Screenshot once the page has reacted and stopped moving.
+//   before: the screenshot from before the last action; waits (up to 1.2 s) until the page differs from it
+async function settle(tabId, input, before, wait) {
+  const t0 = Date.now();
+  let moved = !before?.thumb, prev = null;
+  while (true) {
+    const shot = await capture(tabId, input);
+    shot.thumb = await thumbprint(shot.dataUrl);
+    const ms = Date.now() - t0;
+    if (!moved && (changed(before.thumb, shot.thumb) > 0.01 || ms > 1200)) moved = true;
+    if ((moved && prev && changed(prev.thumb, shot.thumb) < 0.004) || ms > 2500) return shot;
+    prev = shot;
+    await wait(100);
+  }
+}
+
+async function see(task, step, prompt, schema, points, signal, shot = null, fast = false) {
   if (signal?.aborted) throw new Error("Stopped");
-  const tab = await chrome.tabs.update(S.tabId, { active: true });
-  const m = await measureTab(S.tabId).catch(() => ({ dpr: 1 }));
-  const dataUrl = await chrome.tabs.captureVisibleTab(tab.windowId, { format: "png" });
+  const { dataUrl, dpr } = shot || await capture(S.tabId);
   const n = ++shotNo;
   monitor(`run-${task.key}`, n, dataUrl, null);
-  const { answer, usage } = await analyze({ apiKey: S.vision.apiKey, dataUrl, dpr: m.dpr || 1, prompt, schema, points, signal });
+  const { answer, usage } = await analyze({ apiKey: S.vision.apiKey, dataUrl, dpr, prompt, schema, points, signal, fast });
   const u = S.visionUsage || { calls: 0, input: 0, output: 0 };
   await patch({
     visionUsage: { calls: u.calls + 1, input: u.input + (usage?.input_tokens || 0), output: u.output + (usage?.output_tokens || 0) },
@@ -500,30 +531,30 @@ function monitor(id, n, dataUrl, info) {
 
 function makeCtx(task, signal, input) {
   const tabId = S.tabId;
+  const fast = !!S.agent?.fastMode;
+  const wait = (ms) => new Promise((resolve, reject) => {
+    if (signal.aborted) return reject(new Error("Stopped"));
+    const t = setTimeout(resolve, ms);
+    signal.addEventListener("abort", () => { clearTimeout(t); reject(new Error("Stopped")); }, { once: true });
+  });
   return {
-    task, tabId, signal, input,
+    task, tabId, signal, input, wait,
     lessons: S.lessons,
     templates: S.templates,
     log: (level, text) => log(level, text),
     alert: (text) => alert(text),
     pause: (reason) => setMode("paused", reason),
-    wait: (ms) => new Promise((resolve, reject) => {
-      if (signal.aborted) return reject(new Error("Stopped"));
-      const t = setTimeout(resolve, ms);
-      signal.addEventListener("abort", () => { clearTimeout(t); reject(new Error("Stopped")); }, { once: true });
-    }),
-    see: (step, prompt, schema, points = []) => see(task, step, prompt, schema, points, signal),
+    settle: (before) => settle(tabId, input, before, wait),
+    see: (step, prompt, schema, points = [], shot = null) => see(task, step, prompt, schema, points, signal, shot, fast),
     engine: S.agent?.engine || "agent",
     withoutNote: !!S.agent?.withoutNote,
     approve: (req) => requestApproval(task, req, input, signal),
-    runAgent: ({ system, task: text, act, onStep }) => runAgent({
-      apiKey: S.vision.apiKey, system, task: text, act, onStep, signal,
+    runAgent: ({ system, task: text, act, onStep, done }) => runAgent({
+      apiKey: S.vision.apiKey, system, task: text, act, onStep, signal, done, fast,
       shoot: async () => {
-        const tab = await chrome.tabs.update(S.tabId, { active: true });
-        const m = await measureTab(S.tabId).catch(() => ({ dpr: 1 }));
-        const dataUrl = await chrome.tabs.captureVisibleTab(tab.windowId, { format: "png" });
-        monitor(`run-${task.key}`, ++shotNo, dataUrl, null);
-        return { dataUrl, dpr: m.dpr || 1 };
+        const shot = await settle(tabId, input, null, wait);
+        monitor(`run-${task.key}`, ++shotNo, shot.dataUrl, null);
+        return shot;
       },
     }),
     exec: async (func, ...args) => {
@@ -985,11 +1016,11 @@ const commands = {
     await log("warn", `Rejected: ${S.approval?.action || ""}${note ? ` (${note})` : ""}`);
     approvalWaiter.resolve({ ok: false, note: (note || "").trim() });
   },
-  async saveAgent({ engine, approval, withoutNote }) {
+  async saveAgent({ engine, approval, withoutNote, fastMode }) {
     if (!["agent", "scripted"].includes(engine)) throw new Error("Unknown engine");
     if (!["every", "send", "never"].includes(approval)) throw new Error("Unknown approval mode");
-    await patch({ agent: { engine, approval, withoutNote: !!withoutNote } });
-    await log("info", `Lead handling: ${engine === "agent" ? "agent" : "taught procedure"}, approval: ${approval}, invitations ${withoutNote ? "without" : "with"} a note`);
+    await patch({ agent: { engine, approval, withoutNote: !!withoutNote, fastMode: !!fastMode } });
+    await log("info", `Lead handling: ${engine === "agent" ? "agent" : "taught procedure"}, approval: ${approval}, invitations ${withoutNote ? "without" : "with"} a note, fast mode ${fastMode ? "on" : "off"}`);
   },
   async deleteLesson({ id }) { await patch({ lessons: S.lessons.filter((l) => l.id !== id) }); },
   async clearLog() { await patch({ log: [] }); },

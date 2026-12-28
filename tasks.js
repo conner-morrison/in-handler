@@ -9,7 +9,8 @@
 //   task:        { key, channel, seq, body: { first_name, url, ... }, raw }
 //   tabId, signal, log(level, text), alert(text), pause(reason)
 //   navigate(url)        load url in the linked tab and wait for it
-//   see(step, prompt, schema, points)  screenshot + AI analysis -> answer
+//   see(step, prompt, schema, points, shot)  screenshot + AI analysis -> answer
+//   settle(before)       screenshot once the page has reacted and stopped moving
 //   input                { click(x,y), paste(text), key(k), wheel(x,y,dy) }
 //   wait(ms)
 //   templates            message templates from Settings: [{ id, name, text }]
@@ -19,7 +20,7 @@
 // Return { done: true } when the lead is handled (acknowledged on the server),
 // or { done: false, reason } to keep it (the run is paused first when needed).
 
-import { target } from "./lib/vision.js";
+import { target, spot } from "./lib/vision.js";
 
 const NOTE_LIMIT = 300;
 const rnd = (a, b) => a + Math.random() * (b - a);
@@ -80,29 +81,183 @@ either an outlined pill with the word "More" or a small ROUND outlined button wi
 IGNORE the right-hand column ("More profiles for you", "People you may know"...) and the Messaging panel or chat tabs:
 their buttons belong to OTHER people. Ignore "…" menus on post cards.`;
 
+// Lead -> connection request, in ministeps. The extension knows which step it is on:
+// each step sends one screenshot and gets back what state that screen is in and the one
+// point to click. Then it clicks, waits until the page stops moving, and goes on.
+//   engine "agent":    actions are approved as set in Settings; an unexpected screen goes to the agent
+//   engine "scripted": no approvals; an unexpected screen pauses the run
 export async function handleTask(ctx) {
-  if (ctx.engine === "agent") return agentConnect(ctx);
-  return scriptedConnect(ctx);
-}
-
-// --- agent engine: Claude decides each action from screenshots, with approval ------
-const FORBIDDEN = /\b(report|block|remove connection|withdraw|unfollow|following)\b/i;
-const WITHOUT_NOTE = /\bwithout (a |adding a )?note\b/i;
-
-async function agentConnect(ctx) {
   const { task, log } = ctx;
   const first = String(task.body?.first_name || "").trim();
   const url = task.body?.url;
   if (!url || !/^https:\/\/(www\.)?linkedin\.com\//.test(url)) return fail(ctx, `Lead ${task.key} has no LinkedIn URL`);
   if (!first) return fail(ctx, `Lead ${task.key} has no first name`);
-  const noNote = !!ctx.withoutNote;
-  const message = noNote ? null : compose(ctx.templates, first);
-  if (!noNote && !message) return fail(ctx, `${first}: no message template fits in ${NOTE_LIMIT} characters with the name`);
+  const message = ctx.withoutNote ? null : compose(ctx.templates, first);
+  if (!ctx.withoutNote && !message) return fail(ctx, `${first}: no message template fits in ${NOTE_LIMIT} characters with the name`);
+  const agent = ctx.engine === "agent";
 
-  log("info", `Lead ${task.key}: ${first}, opening ${url} (agent)`);
+  log("info", `Lead ${task.key}: ${first}, opening ${url}${agent ? " (agent)" : ""}`);
   await ctx.navigate(url);
   await ctx.wait(2500);
   await browseProfile(ctx);
+
+  let approveAll = !agent;
+  const ask = async (action, said, point, sends = false) => {
+    if (approveAll) return { ok: true };
+    const r = await ctx.approve({ action, reason: said, point, sends });
+    if (r.all) approveAll = true;
+    return r;
+  };
+
+  ctx.input.quick = true;
+  const done = [];
+  try {
+    return await ministeps(ctx, { first, message, ask, done });
+  } catch (e) {
+    if (!(e instanceof Unexpected)) throw e;
+    if (!agent) {
+      if (e.dialog) await ctx.input.key("Escape");
+      return fail(ctx, `${first}: ${e.message}`);
+    }
+    log("info", `${first}: ${e.message}. The agent takes over.`);
+    done.push(`Note: ${e.message}.`);
+    return agentConnect(ctx, { first, message, ask, done });
+  }
+}
+
+// A screen the ministeps do not know, before anything was sent.
+class Unexpected extends Error {
+  constructor(message, dialog = false) { super(message); this.dialog = dialog; }
+}
+
+const stepSchema = (states, point, extra = {}) => ({
+  type: "object", additionalProperties: false, required: ["state", "point", ...Object.keys(extra)],
+  properties: { state: { type: "string", enum: states }, point: spot(point), ...extra },
+});
+
+async function ministeps(ctx, { first, message, ask, done }) {
+  const { log } = ctx;
+  let shot = null;
+  // One look at the page. While it is still loading, look again (twice at most).
+  const look = async (step, prompt, schema, again = ["loading"]) => {
+    for (let i = 0; ; i++) {
+      shot = await ctx.settle(i ? null : shot);
+      const a = await ctx.see(step, prompt, schema, ["point"], shot);
+      if (!again.includes(a.state) || i === 2) return a;
+      await ctx.wait(1000);
+    }
+  };
+  const approve = async (what, point, sends = false) => {
+    const r = await ask(what, "", point, sends);
+    if (!r.ok) throw new Unexpected(`the user rejected "${what}"${r.note ? `: "${r.note}"` : ""}; take a different action or finish error`, true);
+  };
+  const click = async (what, p, sends = false) => {
+    if (!(p.x > 0 && p.y > 0)) throw new Unexpected(`no position for ${what}`, true);
+    await approve(`Click: ${what}`, p, sends);
+    await ctx.input.click(p.x, p.y, p.w, p.h);
+    done.push(`Clicked ${what}.`);
+  };
+
+  // 1. Profile: Connect in front, or the More button.
+  const p = await look("profile", `${PAGE}
+state: "1st" = the degree after the name is "· 1st". "pending" = the first button is "Pending".
+"connect" = the first button is "Connect" (point = that button). "more" = any other first button (point = the More button of that row).
+"not-found" = LinkedIn says the page or profile does not exist ("This page doesn't exist", "Page not found"). "loading" = still blank or loading.
+"other" = anything else: another error, a login page, a dialog over the page, no More button.`,
+  stepSchema(["1st", "pending", "connect", "more", "not-found", "loading", "other"], "the button to click"));
+  if (p.state === "1st") { log("info", `${first}: already connected (1st), skipped`); return { done: true }; }
+  if (p.state === "pending") { log("info", `${first}: invitation already pending, skipped`); return { done: true }; }
+  if (p.state === "not-found") return skipNotFound(ctx, first);
+  if (p.state !== "connect" && p.state !== "more") throw new Unexpected(`the profile did not show as expected (${p.state})`);
+  const t0 = Date.now();
+  await click(p.state === "connect" ? "Connect button in the intro card" : "More button in the intro card", p.point);
+
+  // 2. The More menu.
+  if (p.state === "more") {
+    const m = await look("more-menu", `On a LinkedIn profile the More menu of the intro card should be open: a white drop-down list (View in Sales Navigator,
+Send profile in a message, Save to PDF, Follow, Connect, Report…, Block…, About this member).
+state: "connect" = the menu has the item "Connect" with a person-with-plus icon (point = that item).
+"pending" = it has "Pending" or "Withdraw invitation" instead. "no-connect" = the menu is open without either.
+"loading" = no menu is open. Never give the point of another item.`,
+    stepSchema(["connect", "pending", "no-connect", "loading"], "the Connect item of the menu"));
+    if (m.state === "pending") {
+      await ctx.input.key("Escape");
+      log("info", `${first}: invitation already pending (in More), skipped`);
+      return { done: true };
+    }
+    if (m.state !== "connect") throw new Unexpected(m.state === "loading" ? "the More menu did not open" : "no Connect in the More menu", m.state !== "loading");
+    await click("Connect in the More menu", m.point);
+  }
+
+  // 3. "Add a note to your invitation?"
+  const button = ctx.withoutNote ? "Send without a note" : "Add a note";
+  const d = await look("connect-dialog", `On LinkedIn a dialog should be open over a dimmed page, titled "Add a note to your invitation?", with the person's name in bold
+and two buttons at the bottom right: "Add a note" (outlined blue) and "Send without a note" (filled blue).
+state: "ready" = that dialog is open (point = its "${button}" button, never the other one). "email" = a dialog asks for the person's email address.
+"other" = any other dialog. "loading" = no dialog. name = the person's name in the dialog, "" if none.`,
+  stepSchema(["ready", "email", "other", "loading"], `the "${button}" button`, { name: { type: "string" } }));
+  if (d.state === "email") {
+    await ctx.input.key("Escape");
+    return skipEmail(ctx, first);
+  }
+  if (d.state !== "ready") throw new Unexpected(d.state === "loading" ? "the invitation dialog did not open" : "an unknown dialog opened instead of the invitation dialog", d.state !== "loading");
+  if (d.name && !d.name.toLowerCase().includes(first.toLowerCase())) throw new Unexpected(`the invitation dialog names "${d.name}", not the lead`, true);
+  await click(`"${button}"`, d.point, !!ctx.withoutNote);
+  if (ctx.withoutNote) return confirmSent(ctx, first, t0, shot);
+
+  // 4. The note box: click it and paste, in one step. The limit must be 300 (Premium).
+  const EDITOR = `On LinkedIn a dialog titled "Add a note to your invitation" should be open: a large text box, under it at the right a character
+counter like "0/300", then "Cancel" and "Send" at the bottom right.`;
+  const editor = () => look("note-editor", `${EDITOR}
+state: "ready" = the text box is there (point = the text box). "upsell" = a message says personalized invitations are used up / try Premium.
+"email" = the dialog asks for the person's email address. "again" = the dialog still shows the buttons "Add a note" and "Send without a note" (point = the "Add a note" button, never the other one).
+"loading" = the dialog is empty or loading.
+"other" = anything else. limit = the number after the slash in the counter, 0 if there is no counter.`,
+  stepSchema(["ready", "upsell", "email", "again", "loading", "other"], "the note text box, or the button if again", { limit: { type: "integer" } }));
+  let e = await editor();
+  if (e.state === "again") { // the dialog moved under the first click
+    await click('"Add a note" (again)', e.point);
+    e = await editor();
+  }
+  if (e.state === "email") {
+    await ctx.input.key("Escape");
+    return skipEmail(ctx, first);
+  }
+  if (e.state === "upsell" || (e.state === "ready" && e.limit !== NOTE_LIMIT)) {
+    await ctx.input.key("Escape");
+    return premiumOut(ctx, e.state === "upsell" ? "LinkedIn says personalized invitations are used up" : `the counter shows ${e.limit || "no limit"}`);
+  }
+  if (e.state !== "ready") throw new Unexpected("the note box did not open", true);
+  if (!(e.point.x > 0 && e.point.y > 0)) throw new Unexpected("no position for the note box", true);
+  await approve(`Paste the note (template "${message.template}", ${message.text.length} characters)`, e.point);
+  await ctx.input.click(e.point.x, e.point.y, e.point.w, e.point.h);
+  await ctx.wait(120);
+  await ctx.input.paste(message.before);
+  await ctx.input.paste(first);
+  await ctx.input.paste(message.after);
+  done.push(`Clicked the note box and pasted the note (${message.text.length} characters).`);
+  log("info", `${first}: pasted template "${message.template}" (${message.text.length} chars)`);
+
+  // 5. Check the note, then Send.
+  const f = await look("note-filled", `${EDITOR} The text box should now hold a message.
+state: "ready" = the box holds text and "Send" is filled blue (point = the "Send" button). "loading" = "Send" is still grey. "other" = anything else.
+typed = the number before the slash in the counter.`,
+  stepSchema(["ready", "loading", "other"], 'the "Send" button', { typed: { type: "integer" } }));
+  if (f.state !== "ready") throw new Unexpected("Send is not available after pasting the note", true);
+  if (Math.abs((f.typed || 0) - message.text.length) > 3) throw new Unexpected(`the note box shows ${f.typed} characters, expected ${message.text.length}`, true);
+  await click('"Send"', f.point, true);
+  return confirmSent(ctx, first, t0, shot);
+}
+
+// --- recovery: Claude decides each action from screenshots, with approval ------------
+// Only when a step above met a screen it does not know (agent engine).
+const FORBIDDEN = /\b(report|block|remove connection|withdraw|unfollow|following)\b/i;
+const WITHOUT_NOTE = /\bwithout (a |adding a )?note\b/i;
+
+// done: what already happened, one line each.
+async function agentConnect(ctx, { first, message, ask, done }) {
+  const { log } = ctx;
+  const noNote = !!ctx.withoutNote;
 
   const system = `You are In-Handler, an AI agent working in the user's Chrome tab on their behalf and with their approval.
 You see the page ONLY through screenshots and act ONLY through the tools: one action per turn. After each action you get a new screenshot.
@@ -142,15 +297,9 @@ Never click: Report, Block, Remove connection, Withdraw, Following/Unfollow, any
    then click "Connect" in the menu (if it shows Pending/Withdraw instead, press Escape and finish skipped_pending).
 3. If a dialog asks for ${first}'s email address, now or at any later step before sending: press Escape and finish skipped_email.
 ${sendSteps} "Invitation sent to ${first}." at the bottom left, or the first button now "Pending" -> finish sent. An error message -> finish error.
-If anything else unexpected appears, press Escape if a dialog is open and finish error with what you saw.`;
+If anything else unexpected appears, press Escape if a dialog is open and finish error with what you saw.
+Some of these steps may be done already: see "Done so far" and the screenshot, and continue from there. If the note box already holds the text, do not paste again.`;
 
-  let approveAll = false;
-  const ask = async (action, said, point, sends = false) => {
-    if (approveAll) return { ok: true };
-    const r = await ctx.approve({ action, reason: said, point, sends });
-    if (r.all) approveAll = true;
-    return r;
-  };
   const rejected = (r) => `The user rejected this action${r.note ? `: "${r.note}"` : ""}. Take a different action or finish error.`;
 
   const act = async (name, input, said) => {
@@ -194,7 +343,7 @@ If anything else unexpected appears, press Escape if a dialog is open and finish
   };
 
   const res = await ctx.runAgent({
-    system, task: taskText, act,
+    system, task: taskText, act, done,
     onStep: ({ step, tool, input, said }) => log("info", `Agent step ${step}: ${tool}${input?.target ? ` "${input.target}"` : ""}${tool === "finish" ? ` ${input.status}: ${input.detail}` : ""}${said ? ` (${said.slice(0, 140)})` : ""}`),
   });
   const u = res.usage;
@@ -205,217 +354,39 @@ If anything else unexpected appears, press Escape if a dialog is open and finish
   if (res.status === "skipped_pending") { log("info", `${first}: invitation already pending, skipped`); return { done: true }; }
   if (res.status === "skipped_email") return skipEmail(ctx, first);
   if (res.status === "skipped_not_found") return skipNotFound(ctx, first);
-  if (res.status === "premium_out") {
-    await ctx.pause("Premium is out");
-    ctx.alert(`⚠️ Premium is out: the invitation note limit is not ${NOTE_LIMIT} (${res.detail}). Running is paused.`);
-    return { done: false, reason: "Premium is out" };
-  }
+  if (res.status === "premium_out") return premiumOut(ctx, res.detail);
   return fail(ctx, `${first}: ${res.detail || "the agent reported an error"}`);
 }
 
-// --- taught procedure engine: fixed steps, AI only reads each screenshot -----------
-async function scriptedConnect(ctx) {
-  const { task, log } = ctx;
-  const first = String(task.body?.first_name || "").trim();
-  const url = task.body?.url;
-  if (!url || !/^https:\/\/(www\.)?linkedin\.com\//.test(url)) return fail(ctx, `Lead ${task.key} has no LinkedIn URL`);
-  if (!first) return fail(ctx, `Lead ${task.key} has no first name`);
-
-  log("info", `Lead ${task.key}: ${first}, opening ${url}`);
-  await ctx.navigate(url);
-  await ctx.wait(2500);
-  await browseProfile(ctx);
-
-  // 1. What state is the profile in?
-  const profilePrompt = `${PAGE}
-Report: page = "profile" if a LinkedIn profile intro card is visible, "not-found" only if LinkedIn says the page or
-profile does not exist ("This page doesn't exist", "Page not found"), "error" if LinkedIn shows any other error, "loading" if it is still blank or loading, otherwise "not-profile".
-degree = the degree right after the lead's name. firstButton = the label of the FIRST button in the intro card's button row.
-connect = that row's Connect button if it is there. more = that row's More button (word "More" or round "…").
-dialogOpen = true if a dialog or menu covers the page.`;
-  const profileSchema = {
-    type: "object", additionalProperties: false,
-    required: ["page", "degree", "firstButton", "dialogOpen", "connect", "more", "notes"],
-    properties: {
-      page: { type: "string", enum: ["profile", "not-found", "error", "loading", "not-profile"] },
-      degree: { type: "string", enum: ["1st", "2nd", "3rd", "none", "unknown"] },
-      firstButton: { type: "string", enum: ["Message", "Connect", "Pending", "Follow", "Other", "None"] },
-      dialogOpen: { type: "boolean" },
-      connect: target("the Connect button in the intro card's button row"),
-      more: target("the More button (word More or round …) in the intro card's button row"),
-      notes: { type: "string", description: "One short sentence on anything unusual" },
-    },
-  };
-  let p = await ctx.see("profile", profilePrompt, profileSchema, ["connect", "more"]);
-  if (p.page === "loading") {
-    await ctx.wait(4000);
-    p = await ctx.see("profile-retry", profilePrompt, profileSchema, ["connect", "more"]);
-  }
-  if (p.page === "not-found") return skipNotFound(ctx, first);
-  if (p.page !== "profile") return fail(ctx, `${first}: the profile did not show (${p.page}). ${p.notes || ""}`);
-  if (p.dialogOpen) { await ctx.input.key("Escape"); await ctx.wait(1000); }
-
-  // 2. Decide (taught: 1st = connected, Pending = already invited).
-  if (p.degree === "1st") { log("info", `${first}: already connected (1st), skipped`); return { done: true }; }
-  if (p.firstButton === "Pending") { log("info", `${first}: invitation already pending, skipped`); return { done: true }; }
-
-  if (p.firstButton === "Connect" && p.connect.found) {
-    log("info", `${first}: Connect is in front, clicking it`);
-    await ctx.input.click(p.connect.x, p.connect.y, p.connect.w, p.connect.h);
-  } else if (p.more.found) {
-    log("info", `${first}: opening More to find Connect`);
-    await ctx.input.click(p.more.x, p.more.y, p.more.w, p.more.h);
-    await ctx.wait(900);
-    const m = await ctx.see("more-menu", `${PAGE}
-The lead's More menu should be open now: a white drop-down list of items with icons (View in Sales Navigator,
-Send profile in a message, Save to PDF, Follow, Connect, Report…, Block…, About this member…).
-menuOpen = whether that menu is visible. connect = the menu item "Connect" (person-with-plus icon).
-pending = true if the menu has an item "Pending" or "Withdraw invitation" instead of Connect (an invitation is already out).
-items = the labels you can see in the menu, top to bottom.`, {
-      type: "object", additionalProperties: false, required: ["menuOpen", "connect", "pending", "items"],
-      properties: {
-        menuOpen: { type: "boolean" },
-        connect: target("the Connect item in the open More menu"),
-        pending: { type: "boolean" },
-        items: { type: "array", items: { type: "string" } },
-      },
-    }, ["connect"]);
-    if (!m.menuOpen) return fail(ctx, `${first}: the More menu did not open`);
-    if (m.pending && !m.connect.found) {
-      await ctx.input.key("Escape");
-      log("info", `${first}: invitation already pending (in More), skipped`);
-      return { done: true };
-    }
-    if (!m.connect.found) {
-      await ctx.input.key("Escape");
-      return fail(ctx, `${first}: no Connect in the More menu (${(m.items || []).join(", ") || "nothing seen"})`);
-    }
-    await ctx.input.click(m.connect.x, m.connect.y, m.connect.w, m.connect.h);
-  } else {
-    return fail(ctx, `${first}: found neither Connect nor More (first button: ${p.firstButton})`);
-  }
-
-  // 3. The "Add a note to your invitation?" dialog.
-  await ctx.wait(1200);
-  const d = await ctx.see("connect-dialog", `A dialog should be open over a dimmed page. The expected one is titled
-"Add a note to your invitation?" with two buttons at the bottom right: "Add a note" (outlined blue) and
-"Send without a note" (filled blue), and an X at the top right.
-dialog = "add-note-question" for that one, "note-editor" if it already shows a note text box ("Add a note to your invitation"
-without the question mark), "email-required" if the dialog asks for the person's email address before you can connect, "other" for any other dialog, "none" if there is no dialog.
-title = the dialog's title. nameInText = the person's name shown in bold in the dialog text, if any.
-addNote = the "Add a note" button. sendWithout = the "Send without a note" button. close = the X.`, {
-    type: "object", additionalProperties: false, required: ["dialog", "title", "nameInText", "addNote", "sendWithout", "close"],
-    properties: {
-      dialog: { type: "string", enum: ["add-note-question", "note-editor", "email-required", "other", "none"] },
-      title: { type: "string" },
-      nameInText: { type: "string" },
-      addNote: target("the Add a note button"),
-      sendWithout: target("the Send without a note button"),
-      close: target("the X close button of the dialog"),
-    },
-  }, ["addNote", "sendWithout", "close"]);
-
-  if (d.dialog === "email-required") {
-    await ctx.input.key("Escape");
-    return skipEmail(ctx, first);
-  }
-  if (d.dialog === "add-note-question") {
-    if (d.nameInText && !d.nameInText.toLowerCase().includes(first.toLowerCase())) {
-      await ctx.input.key("Escape");
-      return fail(ctx, `${first}: the invitation dialog names "${d.nameInText}", not the lead`);
-    }
-    if (ctx.withoutNote) {
-      if (!d.sendWithout.found) { await ctx.input.key("Escape"); return fail(ctx, `${first}: no "Send without a note" button in the dialog`); }
-      log("info", `${first}: sending the invitation without a note`);
-      await ctx.input.click(d.sendWithout.x, d.sendWithout.y, d.sendWithout.w, d.sendWithout.h);
-      return confirmSent(ctx, first);
-    }
-    if (!d.addNote.found) { await ctx.input.key("Escape"); return fail(ctx, `${first}: no "Add a note" button in the dialog`); }
-    await ctx.input.click(d.addNote.x, d.addNote.y, d.addNote.w, d.addNote.h);
-    await ctx.wait(1000);
-  } else if (d.dialog !== "note-editor" || ctx.withoutNote) {
-    if (d.dialog !== "none") await ctx.input.key("Escape");
-    return fail(ctx, `${first}: expected the invitation dialog, saw ${d.dialog === "none" ? "no dialog" : `"${d.title}"`}`);
-  }
-
-  // 4. Note editor: the limit must be 300 (Premium).
-  const editorSchema = {
-    type: "object", additionalProperties: false,
-    required: ["dialog", "counter", "limit", "typed", "premium", "upsell", "noteBox", "send", "sendEnabled"],
-    properties: {
-      dialog: { type: "string", enum: ["note-editor", "other", "none"] },
-      counter: { type: "string", description: "The character counter under the note box exactly as shown, e.g. 0/300" },
-      limit: { type: "integer", description: "The number after the slash in the counter, 0 if there is no counter" },
-      typed: { type: "integer", description: "The number before the slash in the counter" },
-      premium: { type: "boolean", description: "A small gold PREMIUM label under the note box" },
-      upsell: { type: "boolean", description: "A message that free personalized invitations are used up / try Premium" },
-      noteBox: target("the note text box"),
-      send: target("the Send button"),
-      sendEnabled: { type: "boolean", description: "Send looks active (filled blue), not greyed out" },
-    },
-  };
-  const editorPrompt = `A dialog titled "Add a note to your invitation" should be open: a line of text, a large text box
-(placeholder "Ex: We know each other from…"), under it at the left a small gold "PREMIUM" label and at the right a
-character counter like "0/300", then "Cancel" and "Send" at the bottom right. dialog = "note-editor" if so.`;
-  const e = await ctx.see("note-editor", editorPrompt, editorSchema, ["noteBox", "send"]);
-  if (e.dialog !== "note-editor") { if (e.dialog === "other") await ctx.input.key("Escape"); return fail(ctx, `${first}: the note box did not open`); }
-  if (e.upsell || e.limit !== NOTE_LIMIT) {
-    await ctx.input.key("Escape");
-    await ctx.pause("Premium is out");
-    ctx.alert(`⚠️ Premium is out: the invitation note limit is ${e.limit || "not shown"} (counter "${e.counter}"), not ${NOTE_LIMIT}. Running is paused.`);
-    return { done: false, reason: "Premium is out" };
-  }
-
-  // 5. Message: random template that fits; paste "Hi " then name then the rest separately.
-  const message = compose(ctx.templates, first);
-  if (!message) return fail(ctx, `${first}: no message template fits in ${NOTE_LIMIT} characters with the name`);
-  log("info", `${first}: pasting template "${message.template}" (${message.text.length} chars)`);
-  if (!e.noteBox.found) { await ctx.input.key("Escape"); return fail(ctx, `${first}: cannot find the note box`); }
-  await ctx.input.click(e.noteBox.x, e.noteBox.y, e.noteBox.w, e.noteBox.h);
-  await ctx.wait(300);
-  await ctx.input.paste(message.before);
-  await ctx.input.paste(first);
-  await ctx.input.paste(message.after);
-  await ctx.wait(700);
-
-  const f = await ctx.see("note-filled", `${editorPrompt}\nThe note box should now contain a message.`, editorSchema, ["noteBox", "send"]);
-  if (f.dialog !== "note-editor") return fail(ctx, `${first}: the note dialog closed before sending`);
-  if (Math.abs((f.typed || 0) - message.text.length) > 3) {
-    await ctx.input.key("Escape");
-    return fail(ctx, `${first}: the note box shows ${f.counter}, expected ${message.text.length}/${NOTE_LIMIT}`);
-  }
-  if (!f.send.found || !f.sendEnabled) { await ctx.input.key("Escape"); return fail(ctx, `${first}: Send is not available`); }
-
-  // 6. Send.
-  log("info", `${first}: sending the invitation`);
-  await ctx.input.click(f.send.x, f.send.y, f.send.w, f.send.h);
-  return confirmSent(ctx, first);
-}
-
-// After the invitation was sent: did LinkedIn accept it?
-async function confirmSent(ctx, first) {
-  await ctx.wait(2000);
-  const r = await ctx.see("result", `${PAGE}
+// After Send was clicked: did LinkedIn accept it? The notice can take a moment, so look
+// up to 3 times. Never hands over to the agent: that could send twice.
+async function confirmSent(ctx, first, t0, before) {
+  ctx.log("info", `${first}: Send clicked ${((Date.now() - t0) / 1000).toFixed(1)} s after the first click`);
+  let r;
+  for (let i = 0; i < 3; i++) {
+    if (i) await ctx.wait(1000);
+    const shot = await ctx.settle(i ? null : before);
+    r = await ctx.see("result", `${PAGE}
 An invitation was just sent. Success shows as a small white notice at the BOTTOM LEFT with a green check mark:
 "Invitation sent to ${first}." and/or the first button of the intro card's row now reads "Pending" (clock icon).
 result = "sent" if you see either; "error" if an error message, warning or failure notice is shown;
-"dialog-open" if the invitation dialog is still open; otherwise "unclear".
-toast = the bottom-left notice text if any. pending = whether the intro card's first button is "Pending".
-errorText = any error text.`, {
-    type: "object", additionalProperties: false, required: ["result", "toast", "pending", "errorText"],
-    properties: {
-      result: { type: "string", enum: ["sent", "error", "dialog-open", "unclear"] },
-      toast: { type: "string" },
-      pending: { type: "boolean" },
-      errorText: { type: "string" },
-    },
-  });
-
+"dialog-open" if the invitation dialog is still open; otherwise "unclear". text = the notice or error text, "" if none.`, {
+      type: "object", additionalProperties: false, required: ["result", "text"],
+      properties: { result: { type: "string", enum: ["sent", "error", "dialog-open", "unclear"] }, text: { type: "string" } },
+    }, [], shot);
+    if (r.result === "sent" || r.result === "error") break;
+  }
   if (r.result === "sent") {
-    ctx.log("ok", `${first}: invitation sent (${r.toast || "Pending shown"})`);
+    ctx.log("ok", `${first}: invitation sent (${r.text || "Pending shown"})`);
     return { done: true, sent: true };
   }
-  return fail(ctx, `${first}: invitation not confirmed (${r.result}${r.errorText ? `: ${r.errorText}` : ""})`);
+  return fail(ctx, `${first}: invitation not confirmed (${r.result}${r.text ? `: ${r.text}` : ""})`);
+}
+
+async function premiumOut(ctx, why) {
+  await ctx.pause("Premium is out");
+  ctx.alert(`⚠️ Premium is out: the invitation note limit is not ${NOTE_LIMIT} (${why}). Running is paused.`);
+  return { done: false, reason: "Premium is out" };
 }
 
 // --- message check (once an hour) ------------------------------------------------
