@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "In-Handler",
   "short_name": "In-Handler",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Links to a browser tab and works it: run, teach, pause, resume, stop. Registers with the relay server and waits for a channel before working.",
   "icons": {
     "16": "icons/icon16.png",

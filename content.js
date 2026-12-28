@@ -155,7 +155,7 @@
     const k1 = params?.tremorK1  ?? rnd(0, 6.28);
     const k2 = params?.tremorK2  ?? rnd(0, 6.28);
     const shiver = (n) => {
-      const k = (n - s0) / sd;
+      const k = sd > 0 ? (n - s0) / sd : 1; // 0 = no tremor
       if (k >= 1) { place(x, y); then(); return; }
       const fade = 1 - k;
       place(x + a * fade * Math.sin(n / 23 + k1), y + a * fade * Math.sin(n / 29 + k2));
