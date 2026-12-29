@@ -11,6 +11,7 @@
 //   navigate(url)        load url in the linked tab and wait for it
 //   see(step, prompt, schema, points, shot)  screenshot + AI analysis -> answer
 //   settle(before)       screenshot once the page has reacted and stopped moving
+//   moved(shot)          has the page changed since that screenshot?
 //   input                { click(x,y), paste(text), key(k), wheel(x,y,dy) }
 //   wait(ms)
 //   templates            message templates from Settings: [{ id, name, text }]
@@ -139,12 +140,15 @@ async function ministeps(ctx, { first, message, ask, done }) {
   const { log } = ctx;
   let shot = null;
   // One look at the page. While it is still loading, look again (twice at most).
-  const look = async (step, prompt, schema, again = ["loading"]) => {
+  // still: also look again if the page moved while Claude was answering (the point is old then).
+  const look = async (step, prompt, schema, still = false) => {
     for (let i = 0; ; i++) {
       shot = await ctx.settle(i ? null : shot);
       const a = await ctx.see(step, prompt, schema, ["point"], shot);
-      if (!again.includes(a.state) || i === 2) return a;
-      await ctx.wait(1000);
+      if (i === 2) return a;
+      if (a.state === "loading") { await ctx.wait(1000); continue; }
+      if (!still || !(await ctx.moved(shot))) return a;
+      log("info", `The page moved during ${step}: looking again`);
     }
   };
   const approve = async (what, point, sends = false) => {
@@ -154,7 +158,8 @@ async function ministeps(ctx, { first, message, ask, done }) {
   const click = async (what, p, sends = false) => {
     if (!(p.x > 0 && p.y > 0)) throw new Unexpected(`no position for ${what}`, true);
     await approve(`Click: ${what}`, p, sends);
-    await ctx.input.click(p.x, p.y, p.w, p.h);
+    const at = await ctx.input.click(p.x, p.y, p.w, p.h);
+    if (sends && at) log("info", `Clicked ${what} at ${at.x},${at.y}`);
     done.push(`Clicked ${what}.`);
   };
 
@@ -195,7 +200,7 @@ state: "connect" = the menu has the item "Connect" with a person-with-plus icon 
 and two buttons at the bottom right: "Add a note" (outlined blue) and "Send without a note" (filled blue).
 state: "ready" = that dialog is open (point = its "${button}" button, never the other one). "email" = a dialog asks for the person's email address.
 "other" = any other dialog. "loading" = no dialog. name = the person's name in the dialog, "" if none.`,
-  stepSchema(["ready", "email", "other", "loading"], `the "${button}" button`, { name: { type: "string" } }));
+  stepSchema(["ready", "email", "other", "loading"], `the "${button}" button`, { name: { type: "string" } }), true);
   if (d.state === "email") {
     await ctx.input.key("Escape");
     return skipEmail(ctx, first);
@@ -203,7 +208,7 @@ state: "ready" = that dialog is open (point = its "${button}" button, never the 
   if (d.state !== "ready") throw new Unexpected(d.state === "loading" ? "the invitation dialog did not open" : "an unknown dialog opened instead of the invitation dialog", d.state !== "loading");
   if (d.name && !d.name.toLowerCase().includes(first.toLowerCase())) throw new Unexpected(`the invitation dialog names "${d.name}", not the lead`, true);
   await click(`"${button}"`, d.point, !!ctx.withoutNote);
-  if (ctx.withoutNote) return confirmSent(ctx, first, t0, shot);
+  if (ctx.withoutNote) return confirmSent(ctx, { first, t0, before: shot, button, ask });
 
   // 4. The note box: click it and paste, in one step. The limit must be 300 (Premium).
   const EDITOR = `On LinkedIn a dialog titled "Add a note to your invitation" should be open: a large text box, under it at the right a character
@@ -242,11 +247,11 @@ state: "ready" = the text box is there (point = the text box). "upsell" = a mess
   const f = await look("note-filled", `${EDITOR} The text box should now hold a message.
 state: "ready" = the box holds text and "Send" is filled blue (point = the "Send" button). "loading" = "Send" is still grey. "other" = anything else.
 typed = the number before the slash in the counter.`,
-  stepSchema(["ready", "loading", "other"], 'the "Send" button', { typed: { type: "integer" } }));
+  stepSchema(["ready", "loading", "other"], 'the "Send" button', { typed: { type: "integer" } }), true);
   if (f.state !== "ready") throw new Unexpected("Send is not available after pasting the note", true);
   if (Math.abs((f.typed || 0) - message.text.length) > 3) throw new Unexpected(`the note box shows ${f.typed} characters, expected ${message.text.length}`, true);
   await click('"Send"', f.point, true);
-  return confirmSent(ctx, first, t0, shot);
+  return confirmSent(ctx, { first, t0, before: shot, button: "Send", ask });
 }
 
 // --- recovery: Claude decides each action from screenshots, with approval ------------
@@ -359,10 +364,12 @@ Some of these steps may be done already: see "Done so far" and the screenshot, a
 }
 
 // After Send was clicked: did LinkedIn accept it? The notice can take a moment, so look
-// up to 3 times. Never hands over to the agent: that could send twice.
-async function confirmSent(ctx, first, t0, before) {
+// up to 3 times. If the dialog is still open at two looks in a row, the click did not
+// register: click the same button again, slowly, where it is now (twice at most).
+// Never hands over to the agent: that could send twice.
+async function confirmSent(ctx, { first, t0, before, button, ask }) {
   ctx.log("info", `${first}: Send clicked ${((Date.now() - t0) / 1000).toFixed(1)} s after the first click`);
-  let r;
+  let r, open = 0, retries = 0;
   for (let i = 0; i < 3; i++) {
     if (i) await ctx.wait(1000);
     const shot = await ctx.settle(i ? null : before);
@@ -370,17 +377,28 @@ async function confirmSent(ctx, first, t0, before) {
 An invitation was just sent. Success shows as a small white notice at the BOTTOM LEFT with a green check mark:
 "Invitation sent to ${first}." and/or the first button of the intro card's row now reads "Pending" (clock icon).
 result = "sent" if you see either; "error" if an error message, warning or failure notice is shown;
-"dialog-open" if the invitation dialog is still open; otherwise "unclear". text = the notice or error text, "" if none.`, {
-      type: "object", additionalProperties: false, required: ["result", "text"],
-      properties: { result: { type: "string", enum: ["sent", "error", "dialog-open", "unclear"] }, text: { type: "string" } },
-    }, [], shot);
+"dialog-open" if the invitation dialog is still open and its "${button}" button can be clicked (point = that button, never another one);
+otherwise "unclear", also when that button is grey or shows a spinner. text = the notice or error text, "" if none.`, {
+      type: "object", additionalProperties: false, required: ["result", "text", "point"],
+      properties: { result: { type: "string", enum: ["sent", "error", "dialog-open", "unclear"] }, text: { type: "string" }, point: spot(`the "${button}" button if dialog-open`) },
+    }, ["point"], shot);
     if (r.result === "sent" || r.result === "error") break;
+    open = r.result === "dialog-open" ? open + 1 : 0;
+    const p = r.point;
+    if (open < 2 || retries === 2 || !(p?.x > 0 && p?.y > 0)) continue;
+    const ok = await ask(`Click: "${button}" (again)`, "The dialog is still open: the click did not register", p, true);
+    if (!ok.ok) break;
+    retries++;
+    ctx.log("warn", `${first}: the dialog is still open, clicking "${button}" again (${retries}/2)`);
+    ctx.input.quick = false; // a slower click, in case the quick one was the problem
+    try { await ctx.input.click(p.x, p.y, p.w, p.h); } finally { ctx.input.quick = true; }
+    before = shot; open = 0; i = -1; // 3 new looks
   }
   if (r.result === "sent") {
     ctx.log("ok", `${first}: invitation sent (${r.text || "Pending shown"})`);
     return { done: true, sent: true };
   }
-  return fail(ctx, `${first}: invitation not confirmed (${r.result}${r.text ? `: ${r.text}` : ""})`);
+  return fail(ctx, `${first}: invitation not confirmed (${r.result}${r.text ? `: ${r.text}` : ""}${retries ? `, after clicking "${button}" ${retries + 1} times` : ""})`);
 }
 
 async function premiumOut(ctx, why) {

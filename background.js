@@ -496,6 +496,12 @@ async function settle(tabId, input, before, wait) {
   }
 }
 
+// Has the page changed since this screenshot (e.g. a dialog still sliding into place)?
+async function movedSince(tabId, input, shot) {
+  const now = await capture(tabId, input);
+  return changed(shot.thumb, await thumbprint(now.dataUrl)) > 0.004;
+}
+
 async function see(task, step, prompt, schema, points, signal, shot = null, fast = false) {
   if (signal?.aborted) throw new Error("Stopped");
   const { dataUrl, dpr } = shot || await capture(S.tabId);
@@ -545,6 +551,7 @@ function makeCtx(task, signal, input) {
     alert: (text) => alert(text),
     pause: (reason) => setMode("paused", reason),
     settle: (before) => settle(tabId, input, before, wait),
+    moved: (shot) => movedSince(tabId, input, shot),
     see: (step, prompt, schema, points = [], shot = null) => see(task, step, prompt, schema, points, signal, shot, fast),
     engine: S.agent?.engine || "agent",
     withoutNote: !!S.agent?.withoutNote,
