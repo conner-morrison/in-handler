@@ -167,12 +167,14 @@ async function ministeps(ctx, { first, message, ask, done }) {
   const p = await look("profile", `${PAGE}
 state: "1st" = the degree after the name is "· 1st". "pending" = the first button is "Pending".
 "connect" = the first button is "Connect" (point = that button). "more" = any other first button (point = the More button of that row).
-"not-found" = LinkedIn says the page or profile does not exist ("This page doesn't exist", "Page not found"). "loading" = still blank or loading.
+"not-found" = LinkedIn says the page or profile does not exist ("This page doesn't exist", "Page not found").
+"private" = the intro card has loaded and shows "LinkedIn Member" where the name belongs, and has no Connect, Message, Follow or More button: LinkedIn hides this person. "loading" = still blank or loading.
 "other" = anything else: another error, a login page, a dialog over the page, no More button.`,
-  stepSchema(["1st", "pending", "connect", "more", "not-found", "loading", "other"], "the button to click"));
+  stepSchema(["1st", "pending", "connect", "more", "not-found", "private", "loading", "other"], "the button to click"));
   if (p.state === "1st") { log("info", `${first}: already connected (1st), skipped`); return { done: true }; }
   if (p.state === "pending") { log("info", `${first}: invitation already pending, skipped`); return { done: true }; }
   if (p.state === "not-found") return skipNotFound(ctx, first);
+  if (p.state === "private") return skipPrivate(ctx, first);
   if (p.state !== "connect" && p.state !== "more") throw new Unexpected(`the profile did not show as expected (${p.state})`);
   const t0 = Date.now();
   await click(p.state === "connect" ? "Connect button in the intro card" : "More button in the intro card", p.point);
@@ -296,7 +298,8 @@ Never click: Report, Block, Remove connection, Withdraw, Following/Unfollow, any
 7.`;
   const taskText = `Task: send a LinkedIn connection request ${noNote ? "WITHOUT a note" : "WITH a personal note"} to ${first}, whose profile is on screen.
 1. If LinkedIn says the page or profile does not exist ("This page doesn't exist", "Page not found") -> finish skipped_not_found.
-   Only for that: a login page, a blank page, "Something went wrong" or any other error is finish error.
+   If the intro card shows "LinkedIn Member" instead of a name and has no Connect, Message, Follow or More button -> finish skipped_private.
+   Only for those two: a login page, a blank page, "Something went wrong" or any other error is finish error.
    Otherwise read the intro card. Degree "· 1st" -> finish skipped_connected. First button "Pending" -> finish skipped_pending.
 2. If the first button is Connect, click it. Otherwise click the More button (after "Save in Sales Navigator": the word "More" or a round "…"),
    then click "Connect" in the menu (if it shows Pending/Withdraw instead, press Escape and finish skipped_pending).
@@ -359,6 +362,7 @@ Some of these steps may be done already: see "Done so far" and the screenshot, a
   if (res.status === "skipped_pending") { log("info", `${first}: invitation already pending, skipped`); return { done: true }; }
   if (res.status === "skipped_email") return skipEmail(ctx, first);
   if (res.status === "skipped_not_found") return skipNotFound(ctx, first);
+  if (res.status === "skipped_private") return skipPrivate(ctx, first);
   if (res.status === "premium_out") return premiumOut(ctx, res.detail);
   return fail(ctx, `${first}: ${res.detail || "the agent reported an error"}`);
 }
@@ -505,6 +509,13 @@ function skipEmail(ctx, first) {
 // The profile was deleted or its address changed: nothing to invite, go on to the next lead.
 function skipNotFound(ctx, first) {
   ctx.log("warn", `${first}: the LinkedIn profile page does not exist, skipped`);
+  return { done: true };
+}
+
+// LinkedIn hides the person ("LinkedIn Member", no name, no buttons), usually because they are
+// outside the user's network: there is nothing to click, go on to the next lead.
+function skipPrivate(ctx, first) {
+  ctx.log("warn", `${first}: LinkedIn hides this profile ("LinkedIn Member", no buttons), skipped`);
   return { done: true };
 }
 
